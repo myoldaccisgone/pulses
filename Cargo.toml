@@ -1,0 +1,12 @@
+[package]
+name = "pulses-core"
+version = "0.1.0"
+edition = "2021"
+description = "Precision rhythm game scoring engine for PULSES"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
