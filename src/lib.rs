@@ -27,3 +27,69 @@ impl ScoreEngine {
 }
 #[wasm_bindgen]
 pub fn timing_window_half_ms(tier:u8)->f64{match tier{1=>1000.0/60.0/2.0,2=>1000.0/120.0/2.0,3=>1000.0/240.0/2.0,_=>25.0}}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_perfect_windows_match_display_refresh_rates() {
+        let mut engine = ScoreEngine::new(0);
+        let windows = [
+            (1, 1000.0 / 60.0 / 2.0),
+            (2, 1000.0 / 120.0 / 2.0),
+            (3, 1000.0 / 240.0 / 2.0),
+        ];
+        for (tier, window) in windows {
+            assert_eq!(engine.judge(window, tier), Judgment::FramePerfect as u8);
+            assert_eq!(engine.judge(window + 0.001, tier), Judgment::Perfect as u8);
+        }
+    }
+
+    #[test]
+    fn standard_and_fallback_judgment_boundaries_are_consistent() {
+        let mut engine = ScoreEngine::new(0);
+        assert_eq!(engine.judge(25.0, 0), Judgment::Perfect as u8);
+        assert_eq!(engine.judge(25.001, 0), Judgment::Great as u8);
+        assert_eq!(engine.judge(50.001, 0), Judgment::Good as u8);
+        assert_eq!(engine.judge(85.001, 0), Judgment::Weak as u8);
+        assert_eq!(engine.judge(125.001, 0), Judgment::Miss as u8);
+    }
+
+    #[test]
+    fn invalid_timing_is_always_a_miss() {
+        let mut engine = ScoreEngine::new(0);
+        assert_eq!(engine.judge(f64::NAN, 1), Judgment::Miss as u8);
+        assert_eq!(engine.judge(f64::INFINITY, 1), Judgment::Miss as u8);
+        assert_eq!(engine.judged(), 2);
+        assert_eq!(engine.hits(), 0);
+        assert_eq!(engine.accuracy(), 0.0);
+    }
+
+    #[test]
+    fn misses_reset_combo_but_preserve_max_combo() {
+        let mut engine = ScoreEngine::new(0);
+        for _ in 0..3 {
+            engine.judge(0.0, 0);
+        }
+        engine.judge(999.0, 0);
+        assert_eq!(engine.combo(), 0);
+        assert_eq!(engine.max_combo(), 3);
+        assert_eq!(engine.hits(), 3);
+        assert_eq!(engine.judged(), 4);
+    }
+
+    #[test]
+    fn reset_clears_all_score_state() {
+        let mut engine = ScoreEngine::new(0);
+        engine.judge(0.0, 0);
+        engine.reset(0);
+        assert_eq!(engine.score(), 0);
+        assert_eq!(engine.combo(), 0);
+        assert_eq!(engine.max_combo(), 0);
+        assert_eq!(engine.hits(), 0);
+        assert_eq!(engine.judged(), 0);
+        assert_eq!(engine.accuracy(), 100.0);
+    }
+}
