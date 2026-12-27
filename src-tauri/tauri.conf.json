@@ -1,0 +1,31 @@
+{
+  "productName": "PULSES",
+  "version": "0.2.0",
+  "identifier": "com.shhiloveapplepie.pulses",
+  "build": {
+    "frontendDist": "../web"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PULSES",
+        "width": 420,
+        "height": 860,
+        "resizable": false,
+        "fullscreen": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' asset:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost asset:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "apk"
+    ],
+    "android": {
+      "minSdkVersion": 24
+    }
+  }
+}
