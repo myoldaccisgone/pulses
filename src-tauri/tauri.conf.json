@@ -16,7 +16,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' asset:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost asset:"
+      "csp": "default-src 'self' asset: http://tauri.localhost; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost http://tauri.localhost asset:"
     }
   },
   "bundle": {
