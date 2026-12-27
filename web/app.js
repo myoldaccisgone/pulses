@@ -41,4 +41,11 @@ $("#retryBtn").addEventListener("click",()=>{$("#result").classList.remove("show
 $("#resultLevels").addEventListener("click",()=>{$("#result").classList.remove("show");exitLevels()});
 $("#nextBtn").addEventListener("click",()=>{if(level<4)startLevel(level+1);else{$("#result").classList.remove("show");renderLevels();show("levels")}});
 $("#soundToggle").addEventListener("click",()=>{sound=!sound;$("#soundToggle").style.color=sound?"var(--cyan)":"var(--muted)";if(!sound)stopScheduler();else if(playing&&!paused)scheduleAudio()});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && playing && !paused) pause();
+});
+window.addEventListener("pagehide", () => {
+  if (playing && !paused) pause();
+});
+
 renderLevels();
