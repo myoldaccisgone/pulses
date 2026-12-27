@@ -40,6 +40,8 @@ jobs:
         run: npm install
       - name: Check JavaScript syntax
         run: node --check web/app.js
+      - name: Test Rust scoring engine
+        run: cargo test --manifest-path Cargo.toml
       - name: Build Rust scoring core
         run: npm run build:wasm
       - name: Initialize Tauri Android project
