@@ -1,0 +1,14 @@
+{
+  "name": "pulses-android",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "build:wasm": "wasm-pack build --target web --out-dir web/pkg --out-name pulses_core",
+    "android:init": "tauri android init",
+    "android:apk": "tauri android build --apk --target aarch64"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}
