@@ -10,7 +10,7 @@ function writeSave(key,value){try{localStorage.setItem(key,JSON.stringify(value)
 const savedUnlocked=Number(readSave("pulses-unlocked",1));
 let unlocked=Number.isFinite(savedUnlocked)?Math.max(1,Math.min(5,Math.floor(savedUnlocked))):1;
 const savedBest=readSave("pulses-best",{});
-let best=savedBest&&typeof savedBest==="object"&&!Array.isArray(savedBest)?Object.fromEntries(Object.entries(savedBest).filter(([k,v])=>/^\\d+$/.test(k)&&Number(k)<LEVELS.length&&Number.isFinite(Number(v))&&Number(v)>=0).map(([k,v])=>[k,Number(v)])):{};
+let best=savedBest&&typeof savedBest==="object"&&!Array.isArray(savedBest)?Object.fromEntries(Object.entries(savedBest).filter(([k,v])=>/^\d+$/.test(k)&&Number(k)<LEVELS.length&&Number.isFinite(Number(v))&&Number(v)>=0).map(([k,v])=>[k,Number(v)])):{};
 let level=0,notes=[],startPerf=0,playing=false,paused=false,finished=false,score=0,combo=0,maxCombo=0,hits=0,judged=0,ctx=null,master=null,sound=true,raf=0,scheduler=null,sources=[],wasmEngine=null,activeEngine=null,lastElapsed=0;
 (async()=>{try{const wasm=await import("./pkg/pulses_core.js");await wasm.default();wasmEngine=new wasm.ScoreEngine(0)}catch(e){console.info("PULSES: JS scoring fallback active; build WASM for Rust scoring.",e)}})();
 function show(id){screens.forEach(x=>$("#"+x).classList.toggle("active",x===id));$("#pause").classList.remove("show");$("#result").classList.remove("show")}
