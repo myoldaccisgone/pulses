@@ -3,7 +3,7 @@ use wasm_bindgen::prelude::*;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Judgment { Miss=0, Weak=1, Good=2, Great=3, Perfect=4, FramePerfect=5 }
 #[wasm_bindgen]
-pub struct ScoreEngine { score:u64, combo:u32, max_combo:u32, hits:u32, judged:u32 }
+pub struct ScoreEngine { score:u32, combo:u32, max_combo:u32, hits:u32, judged:u32 }
 #[wasm_bindgen]
 impl ScoreEngine {
  #[wasm_bindgen(constructor)]
@@ -13,11 +13,11 @@ impl ScoreEngine {
   let frame=match tier{1=>1000.0/60.0/2.0,2=>1000.0/120.0/2.0,3=>1000.0/240.0/2.0,_=>0.0};
   let j=if frame>0.0&&e<=frame{Judgment::FramePerfect}else if e<=25.0{Judgment::Perfect}else if e<=50.0{Judgment::Great}else if e<=85.0{Judgment::Good}else if e<=125.0{Judgment::Weak}else{Judgment::Miss};
   self.judged+=1;
-  let base=match j{Judgment::FramePerfect=>1200_u64,Judgment::Perfect=>1000,Judgment::Great=>750,Judgment::Good=>500,Judgment::Weak=>200,Judgment::Miss=>0};
-  if base==0{self.combo=0}else{self.hits+=1;self.combo+=1;self.max_combo=self.max_combo.max(self.combo);self.score=self.score.saturating_add(base*(1+(self.combo/10).min(9) as u64))}
+  let base=match j{Judgment::FramePerfect=>1200_u32,Judgment::Perfect=>1000,Judgment::Great=>750,Judgment::Good=>500,Judgment::Weak=>200,Judgment::Miss=>0};
+  if base==0{self.combo=0}else{self.hits+=1;self.combo+=1;self.max_combo=self.max_combo.max(self.combo);self.score=self.score.saturating_add(base*(1+(self.combo/10).min(9)))}
   j as u8
  }
- pub fn score(&self)->u64{self.score}
+ pub fn score(&self)->u32{self.score}
  pub fn combo(&self)->u32{self.combo}
  pub fn max_combo(&self)->u32{self.max_combo}
  pub fn hits(&self)->u32{self.hits}
