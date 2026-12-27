@@ -1,10 +1,8 @@
 # PULSES
 
-A mobile-first precision rhythm game built with Rust, HTML, CSS, and JavaScript.
+A mobile-first rhythm precision game with a five-level pass-to-unlock campaign. Android packaging uses Tauri 2. Gameplay is HTML, CSS and JavaScript; the Rust scoring engine is compiled to WebAssembly.
 
-## Gameplay
-
-Tap when the incoming pulse reaches the center ring. The campaign has five progressively harder levels. Clear a level by reaching its accuracy requirement to unlock the next one.
+## Campaign
 
 | Level | BPM | Pulses | Pass accuracy |
 |---|---:|---:|---:|
@@ -16,36 +14,26 @@ Tap when the incoming pulse reaches the center ring. The campaign has five progr
 
 ## Timing windows
 
-- White: ±25 ms standard window.
+- White: ±25 ms.
 - Yellow: 60 Hz frame-perfect, ±8.33 ms.
 - Orange: 120 Hz frame-perfect, ±4.17 ms.
 - Red: 240 Hz frame-perfect, ±2.08 ms.
 
-These are target judgment tolerances, not a guarantee of physical display or touch latency. Actual results depend on display refresh, touch sampling, browser scheduling, and device latency.
+These are target scoring tolerances, not guarantees of physical display or touch latency.
 
-## Run locally
+## Android APK
 
-```bash
-cd web
-python3 -m http.server 8080
-```
+GitHub Actions builds an arm64 APK on pushes to main that change app sources, and supports manual runs from the Actions tab. Download the `PULSES-Android-arm64` artifact from a completed run.
 
-Open `http://localhost:8080`.
+Local prerequisites: Rust, Node.js, Java 17, Android SDK/NDK and wasm-pack.
 
-## Build the Rust WebAssembly scoring core
-
-```bash
-rustup target add wasm32-unknown-unknown
+```sh
+npm install
 cargo install wasm-pack
-wasm-pack build --target web --out-dir web/pkg
+rustup target add wasm32-unknown-unknown aarch64-linux-android
+npm run build:wasm
+npx tauri android init
+npx tauri android build --apk --target aarch64
 ```
 
-The browser build includes a JavaScript scoring path and can run without the optional WASM package. The Rust crate exposes the scoring engine and timing-window calculations for WASM integration.
-
-## Controls
-
-- Tap the arena or TAP button.
-- Keyboard: Space / Enter.
-- Pause: pause button or Escape.
-
-Progress and best scores are saved in local storage.
+The beat scheduler uses a short Web Audio look-ahead window and cancels pending sounds when paused or restarted. Timing judgments use a monotonic performance clock; canvas animation timing is visual only. Progress and best scores are stored locally.
