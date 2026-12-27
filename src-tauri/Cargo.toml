@@ -1,0 +1,14 @@
+[package]
+name = "pulses-android"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "pulses_android_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[dependencies]
+tauri = { version = "2" }
