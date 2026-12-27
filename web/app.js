@@ -20,7 +20,8 @@ function renderLevels(){
  document.querySelectorAll("[data-level]").forEach(b=>b.addEventListener("click",()=>startLevel(Number(b.dataset.level))));
 }
 function getAudio(){
- if(!ctx){
+ if(!ctx||ctx.state==="closed"){
+  ctx=null;master=null;
   const AudioCtor=window.AudioContext||window.webkitAudioContext;
   if(!AudioCtor)return null;
   try{ctx=new AudioCtor();master=ctx.createGain();master.gain.value=.22;master.connect(ctx.destination)}
