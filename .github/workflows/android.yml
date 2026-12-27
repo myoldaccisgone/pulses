@@ -26,7 +26,9 @@ jobs:
           java-version: "17"
       - uses: android-actions/setup-android@v3
       - name: Install Android SDK and NDK
-        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,wasm32-unknown-unknown
@@ -39,9 +41,23 @@ jobs:
       - name: Build Rust scoring core
         run: npm run build:wasm
       - name: Initialize Tauri Android project
-        run: npx tauri android init
-      - name: Build arm64 APK
-        run: npx tauri android build --apk --target aarch64
+        run: npx tauri android init --ci --skip-targets-install
+      - name: Force portrait orientation
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          p = "src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+          tree = ET.parse(p)
+          root = tree.getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          activity = root.find(".//activity")
+          if activity is None:
+              raise SystemExit("Android activity element not found")
+          activity.set(ns + "screenOrientation", "portrait")
+          tree.write(p, encoding="utf-8", xml_declaration=True)
+          PY
+      - name: Build arm64 debug APK
+        run: npx tauri android build --debug --apk --target aarch64 --ci
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
