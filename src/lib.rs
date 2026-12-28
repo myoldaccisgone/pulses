@@ -9,7 +9,7 @@ const BEATS_PER_BAR: f64 = 4.0;
 
 /// Half of the real timing window for a ring tier: the allowed error on each
 /// side of the note time.
-/// 0 = white standard (25 ms early + 25 ms late)
+/// 0 = white standard (100 ms early + 100 ms late, 200 ms total)
 /// 1 = yellow 60 Hz (16.67 ms total, 8.33 ms each side)
 /// 2 = orange 120 Hz (8.33 ms total, 4.17 ms each side)
 /// 3 = red 240 Hz (4.17 ms total, 2.08 ms each side)
@@ -18,7 +18,7 @@ fn window_half_ms(tier: u8) -> f64 {
         1 => 1000.0 / 60.0 / 2.0,
         2 => 1000.0 / 120.0 / 2.0,
         3 => 1000.0 / 240.0 / 2.0,
-        _ => 25.0,
+        _ => 100.0,
     }
 }
 
@@ -655,13 +655,13 @@ mod tests {
 
     #[test]
     fn real_windows_match_the_rings() {
-        // totals: white is 25 ms early + 25 ms late
-        assert_eq!(timing_window_ms(0), 50.0);
+        // totals: white is 100 ms early + 100 ms late
+        assert_eq!(timing_window_ms(0), 200.0);
         assert!((timing_window_ms(1) - 1000.0 / 60.0).abs() < 1e-9);
         assert!((timing_window_ms(2) - 1000.0 / 120.0).abs() < 1e-9);
         assert!((timing_window_ms(3) - 1000.0 / 240.0).abs() < 1e-9);
         // halves: early / late per side
-        assert_eq!(timing_window_half_ms(0), 25.0);
+        assert_eq!(timing_window_half_ms(0), 100.0);
         assert!((timing_window_half_ms(1) - 8.3333333333).abs() < 1e-9);
         assert!((timing_window_half_ms(2) - 4.1666666667).abs() < 1e-9);
         assert!((timing_window_half_ms(3) - 2.0833333333).abs() < 1e-9);
@@ -710,18 +710,18 @@ mod tests {
     }
 
     #[test]
-    fn white_ring_window_is_25_ms_early_and_25_ms_late() {
+    fn white_ring_window_is_100_ms_early_and_100_ms_late() {
         let mut s = Session::new(96.0, 22, &[0], &P8);
         let t0 = s.time(0);
-        assert_eq!(s.tap(t0 - 25.0), 1);
-        assert_eq!(s.tap(s.time(1) + 25.0), 1);
+        assert_eq!(s.tap(t0 - 100.0), 1);
+        assert_eq!(s.tap(s.time(1) + 100.0), 1);
         assert_eq!(s.hits(), 2);
         assert!(!s.failed());
     }
 
     #[test]
     fn a_single_tap_outside_the_window_early_or_late_kills_the_run() {
-        for offset in [-25.0001, 25.0001, -60.0, 60.0] {
+        for offset in [-100.0001, 100.0001, -150.0, 150.0] {
             let mut s = Session::new(96.0, 22, &[0], &P8);
             let t0 = s.time(0);
             assert_eq!(s.tap(t0 + offset), 0, "offset {offset} should die");
@@ -762,12 +762,12 @@ mod tests {
     fn letting_a_note_pass_its_window_kills_the_run() {
         let mut s = Session::new(96.0, 22, &[0], &P8);
         let t0 = s.time(0);
-        assert_eq!(s.tick(t0 + 25.0), 0);
+        assert_eq!(s.tick(t0 + 100.0), 0);
         assert!(!s.failed());
-        assert_eq!(s.tick(t0 + 25.0001), 1);
+        assert_eq!(s.tick(t0 + 100.0001), 1);
         assert!(s.failed());
         assert_eq!(s.last_index(), 0);
-        assert_eq!(s.last_half(), 25.0);
+        assert_eq!(s.last_half(), 100.0);
         assert_eq!(s.hits(), 0);
     }
 
@@ -788,12 +788,12 @@ mod tests {
         let mut center = Session::new(96.0, 22, &[0], &P8);
         let mut edge = Session::new(96.0, 22, &[0], &P8);
         assert_eq!(center.tap(center.time(0)), 1);
-        assert_eq!(edge.tap(edge.time(0) + 25.0), 1);
+        assert_eq!(edge.tap(edge.time(0) + 100.0), 1);
         assert_eq!(center.score(), 1000);
         assert_eq!(edge.score(), 200);
         for i in 1..10 {
             let t = center.time(i);
-            assert_eq!(center.tap(t + 12.5), 1);
+            assert_eq!(center.tap(t + 50.0), 1);
         }
         // every hit is worth the same for the same error: no combo multiplier
         assert_eq!(center.hits(), 10);
@@ -819,9 +819,9 @@ mod tests {
         assert_eq!(s.tier(2), 1);
         assert_eq!(s.tier(5), 2);
         let mut accent = Session::new(120.0, 4, &[0, 0, 1, 0, 0, 2, 0, 0], &P8);
-        // white note tolerates 25 ms early, colored note only its own half
-        assert_eq!(accent.tap(accent.time(0) - 25.0), 1);
-        assert_eq!(accent.tap(accent.time(1) - 25.0), 1);
+        // white note tolerates 100 ms early, colored note only its own half
+        assert_eq!(accent.tap(accent.time(0) - 99.9), 1);
+        assert_eq!(accent.tap(accent.time(1) - 99.9), 1);
         assert_eq!(accent.tap(accent.time(2) - 8.34), 0);
         assert!(accent.failed());
     }

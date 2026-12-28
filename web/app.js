@@ -5,7 +5,7 @@ const LEVELS=[
  {name:"Redline",desc:"Precision is everything.",bpm:132,bars:34,pattern:[0,0.5,1.5,2,3,4,5,5.5,6.5,7],accents:[[.22,1],[.72,1],[.38,2],[.82,2]]},
  {name:"The Limit",desc:"Your timing. Your limit.",bpm:144,bars:38,pattern:[0,0.5,1,2,2.5,3,4,4.5,5,6,6.5,7],accents:[[.18,1],[.78,1],[.32,2],[.52,2],[.42,3],[.88,3]]}];
 LEVELS.forEach((l,i)=>{l.seed=i});
-const $=s=>document.querySelector(s),screens=["home","levels","game"],TIER=["#F2F0E9","#F0C95A","#FF9440","#FF5161"],TIER_LABEL=["perfect","60 Hz","120 Hz","240 Hz"],WINDOW_HALF=[25,1000/60/2,1000/120/2,1000/240/2];
+const $=s=>document.querySelector(s),screens=["home","levels","game"],TIER=["#F2F0E9","#F0C95A","#FF9440","#FF5161"],TIER_LABEL=["perfect","60 Hz","120 Hz","240 Hz"],WINDOW_HALF=[100,1000/60/2,1000/120/2,1000/240/2];
 const reduceMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function readSave(key,fallback){try{const raw=localStorage.getItem(key);return raw===null?fallback:JSON.parse(raw)}catch(_){return fallback}}
 function writeSave(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch(e){console.warn("PULSES: progress could not be saved.",e);return false}}

@@ -22,7 +22,7 @@ The ring windows are real: a note must be tapped inside its ring's window, measu
 
 | Ring | Window (total) | Early | Late |
 |---|---:|---:|---:|
-| White (standard) | 50 ms | 25 ms | 25 ms |
+| White (standard) | 200 ms | 100 ms | 100 ms |
 | Yellow (60 Hz) | 16.67 ms | 8.33 ms | 8.33 ms |
 | Orange (120 Hz) | 8.33 ms | 4.17 ms | 4.17 ms |
 | Red (240 Hz) | 4.17 ms | 2.08 ms | 2.08 ms |
