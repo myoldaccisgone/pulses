@@ -1,540 +1,171 @@
-const LEVELS=[
- {name:"First Contact",desc:"Learn to feel the pulse.",bpm:96,bars:22,pattern:[0,1,2,3,4,5,6,7]},
- {name:"Steady Hand",desc:"An awkward rhythm. Stay centered.",bpm:108,bars:26,pattern:[0,1.5,2.5,3,4,5.5,6.5,7]},
- {name:"Cross Current",desc:"Syncopation enters the signal.",bpm:120,bars:30,pattern:[0,1,2,2.5,3.5,4,5,6,6.5,7],accents:[[.3,1],[.68,1]]},
- {name:"Redline",desc:"Precision is everything.",bpm:132,bars:34,pattern:[0,0.5,1.5,2,3,4,5,5.5,6.5,7],accents:[[.22,1],[.72,1],[.38,2],[.82,2]]},
- {name:"The Limit",desc:"Your timing. Your limit.",bpm:144,bars:38,pattern:[0,0.5,1,2,2.5,3,4,4.5,5,6,6.5,7],accents:[[.18,1],[.78,1],[.32,2],[.52,2],[.42,3],[.88,3]]}];
-LEVELS.forEach((l,i)=>{l.seed=i});
-const $=s=>document.querySelector(s),screens=["home","levels","game"],TIER=["#F2F0E9","#F0C95A","#FF9440","#FF5161"],TIER_LABEL=["perfect","60 Hz","120 Hz","240 Hz"],WINDOW_HALF=[100,1000/60/2,1000/120/2,1000/240/2];
-const reduceMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-function readSave(key,fallback){try{const raw=localStorage.getItem(key);return raw===null?fallback:JSON.parse(raw)}catch(_){return fallback}}
-function writeSave(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch(e){console.warn("PULSES: progress could not be saved.",e);return false}}
-const savedUnlocked=Number(readSave("pulses-unlocked",1));
-let unlocked=Number.isFinite(savedUnlocked)?Math.max(1,Math.min(5,Math.floor(savedUnlocked))):1;
-const savedBest=readSave("pulses-best-ring",{});
-let best=savedBest&&typeof savedBest==="object"&&!Array.isArray(savedBest)?Object.fromEntries(Object.entries(savedBest).filter(([k,v])=>/^\d+$/.test(k)&&Number(k)<LEVELS.length&&Number.isFinite(Number(v))&&Number(v)>=0).map(([k,v])=>[k,Number(v)])):{};
-let level=0,session=null,startPerf=0,playing=false,paused=false,finished=false,ctx=null,master=null,sound=true,raf=0,lastElapsed=0,hitFx=null,core=null,runToken=0,autoRetry=readSave("pulses-auto-retry",false)===true,autoRetryTimer=0;
+import init, { GameCore, RingTier } from "./pkg/pulses_core.js";
 
-const SONG_DB="pulses-audio",SONG_STORE="songs",SONG_VER=2,SR=22050,PREROLL_MS=700;
-const memSongs=new Map();let songDbPromise=null,songBuffer=null,songSrc=null;
+const $ = (id) => document.getElementById(id);
+const screens = ["homeScreen","levelsScreen","gameScreen","resultScreen"];
+const levels = [
+  {name:"FIRST CONTACT",subtitle:"Find the pulse",bpm:88,notes:28,accuracy:80,tiers:[0],complexity:1,description:"A calm introduction to the central beat."},
+  {name:"STEADY HAND",subtitle:"Hold your rhythm",bpm:104,notes:36,accuracy:82,tiers:[0,1],complexity:1.15,description:"A quicker tempo with your first frame-perfect windows."},
+  {name:"CROSS CURRENT",subtitle:"Read the pattern",bpm:122,notes:44,accuracy:84,tiers:[0,1,2],complexity:1.35,description:"Faster pulses and tighter timing windows."},
+  {name:"REDLINE",subtitle:"Precision under pressure",bpm:144,notes:52,accuracy:86,tiers:[1,2,3],complexity:1.6,description:"High-speed patterns. Every millisecond counts."},
+  {name:"THE LIMIT",subtitle:"Master the timing",bpm:166,notes:64,accuracy:88,tiers:[1,2,3],complexity:1.9,description:"The final examination of timing and consistency."}
+];
+const tierInfo = [
+  {name:"WHITE / STANDARD",color:"#ffffff",window:50,half:25},
+  {name:"YELLOW / 60 HZ",color:"#e8c66a",window:1000/60,half:1000/120},
+  {name:"ORANGE / 120 HZ",color:"#f59a38",window:1000/120,half:1000/240},
+  {name:"RED / 240 HZ",color:"#ff5263",window:1000/240,half:1000/480}
+];
+let core, wasmReady=false, audioCtx=null, master=null, soundOn=true;
+let currentLevel=0, notes=[], noteIndex=0, running=false, paused=false, startAt=0, beatMs=0, raf=0;
+let lastJudgment="", toastTimer=0, hitFlash=0, levelStart=0;
+let bests=JSON.parse(localStorage.getItem("pulses-bests")||"{}");
+let unlocked=Math.max(1,Number(localStorage.getItem("pulses-unlocked")||1));
+let fallbackStats={score:0,combo:0,maxCombo:0,hits:0,misses:0,framePerfects:0,totalError:0};
 
-(async()=>{try{const wasm=await import("./pkg/pulses_core.js");await wasm.default();core=wasm}catch(e){console.info("PULSES: Rust core not loaded; using the JS fallback.",e)}})();
-if(screen.orientation&&screen.orientation.lock){try{screen.orientation.lock("landscape").catch(()=>{})}catch(_){}}
+try { await init(); core = new GameCore(); wasmReady=true; } catch(e) { console.warn("WASM unavailable; using JS scoring fallback.",e); }
+showScreen("homeScreen"); renderLevels();
 
-function fmtTime(ms){const s=Math.max(0,Math.round(ms/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
-function levelDuration(l){return l.bars*4*60000/l.bpm}
-function countNotes(bars,pattern){const end=bars*4-4;let n=0;for(let ph=4;ph<end-1e-9;ph+=8)for(const p of pattern)if(ph+p<end-1e-9)n++;return n}
-function songFrames(l){return Math.round(levelDuration(l)/1000*SR)}
-function songBytes(l){return 44+songFrames(l)}
-function songId(i){const l=LEVELS[i];return "song-v"+SONG_VER+"-"+i+"-"+l.bpm+"-"+l.bars+"-"+l.seed+"-"+l.pattern.join("_")}
-function songFile(i){return "song-0"+(i+1)+".wav"}
-
-class FallbackSession{
- constructor(bpm,bars,tiers,pattern){
-  bpm=Number.isFinite(bpm)?Math.min(600,Math.max(1,bpm)):60;
-  bars=Math.max(1,Math.min(512,Math.floor(Number(bars)||1)));
-  this.beat=60000/bpm;
-  const tIn=Array.from(tiers&&tiers.length?tiers:[0]);
-  const clean=Array.from(pattern||[]).filter(x=>Number.isFinite(x)&&x>=0&&x<8).sort((a,b)=>a-b);
-  const end=bars*4-4;this.times=[];
-  for(let ph=4;ph<end-1e-9;ph+=8)for(const p of clean){const b=ph+p;if(b<end-1e-9)this.times.push(b*this.beat)}
-  this.durationMs=bars*4*this.beat;
-  if(tIn.length===this.times.length)this.tierList=tIn.slice();
-  else{const span=Math.max(1,this.times.length/tIn.length);this.tierList=this.times.map((_,i)=>tIn[Math.min(tIn.length-1,Math.floor(i/span))])}
-  this.cursor=0;this._score=0;this._hits=0;this._failed=false;this._li=-1;this._ld=0;this._lh=0;
- }
- len(){return this.times.length}time(i){return i<this.times.length?this.times[i]:NaN}tier(i){return this.tierList[i]??0}
- duration_ms(){return this.durationMs}
- progress(now){return Number.isFinite(now)&&this.durationMs>0?Math.min(100,Math.max(0,now/this.durationMs*100)):0}
- done(now){return Number.isFinite(now)&&!this.failed()&&now>=this.durationMs}
- failed(){return this._failed}
- next_index(){return this.cursor}last_index(){return this._li}last_delta(){return this._ld}last_half(){return this._lh}
- _fail(delta,half){this._li=this.cursor;this._ld=delta;this._lh=half;this._failed=true}
- tap(now){
-  if(this.failed())return -1;
-  if(this.cursor>=this.times.length)return -1;
-  const t=this.times[this.cursor],half=WINDOW_HALF[this.tierList[this.cursor]??0]??WINDOW_HALF[0];
-  if(!Number.isFinite(now)){this._fail(NaN,half);return 0}
-  const d=now-t;
-  if(Math.abs(d)<=half){
-   this._hits++;this._score+=Math.round(200+800*(1-Math.min(1,Math.abs(d)/half)));
-   this._li=this.cursor;this._ld=d;this._lh=half;this.cursor++;return 1;
-  }
-  this._fail(d,half);return 0;
- }
- tick(now){
-  if(this.failed()||!Number.isFinite(now))return 0;
-  if(this.cursor<this.times.length){
-   const t=this.times[this.cursor],half=WINDOW_HALF[this.tierList[this.cursor]??0]??WINDOW_HALF[0];
-   if(now>t+half){this._fail(now-t,half);return 1}
-  }
-  return 0;
- }
- score(){return this._score}hits(){return this._hits}
-}
-function levelTiers(l){
- const n=countNotes(l.bars,l.pattern),t=new Uint8Array(n);
- if(l.accents)for(const [frac,tier] of l.accents)t[Math.max(0,Math.min(n-1,Math.round(frac*(n-1))))]=tier;
- return t;
-}
-function newSession(cfg){
- const tiers=levelTiers(cfg);
- if(core&&core.Session)return new core.Session(cfg.bpm,cfg.bars,tiers,new Float64Array(cfg.pattern));
- return new FallbackSession(cfg.bpm,cfg.bars,tiers,cfg.pattern);
-}
-function approachMs(){return core&&core.approach_ms?core.approach_ms():1500}
-
-function show(id){
- screens.forEach(x=>$("#"+x).classList.toggle("active",x===id));
- $("#pause").classList.remove("show");$("#result").classList.remove("show");
-}
+function showScreen(id){screens.forEach(s=>$(s).classList.toggle("active",s===id));}
 function renderLevels(){
- $("#levelList").innerHTML=LEVELS.map((l,i)=>{
-  const locked=i+1>unlocked,cleared=Number(best[i])>0||unlocked>i+1,mark=locked?"—":cleared?"✓":"→";
-  const result=cleared?"best "+Number(best[i]||0).toLocaleString():"one miss ends the run";
-  return '<button class="level-row" type="button" data-level="'+i+'" '+(locked?"disabled":"")+'>'+
-   '<span class="level-num">0'+(i+1)+'</span>'+
-   '<span class="level-info"><span class="level-name">'+l.name+'</span><span class="level-desc">'+l.desc+'</span></span>'+
-   '<span class="level-meta"><b>'+l.bpm+' bpm · '+fmtTime(levelDuration(l))+'</b>'+result+'</span>'+
-   '<span class="level-mark" aria-hidden="true">'+mark+'</span></button>';
- }).join("");
- $("#homeProgress").textContent=unlocked+" of 5 unlocked";
- document.querySelectorAll("[data-level]").forEach(b=>b.addEventListener("click",()=>startLevel(Number(b.dataset.level))));
-}
-
-function getAudio(){
- if(!ctx||ctx.state==="closed"){
-  ctx=null;master=null;
-  const AudioCtor=window.AudioContext||window.webkitAudioContext;
-  if(!AudioCtor)return null;
-  try{
-   ctx=new AudioCtor();master=ctx.createGain();master.gain.value=.8;master.connect(ctx.destination);
-  }catch(e){ctx=null;master=null;console.warn("PULSES: audio unavailable; continuing silently.",e);return null}
- }
- if(ctx.state==="suspended")ctx.resume().catch(e=>console.warn("PULSES: audio resume failed.",e));
- return ctx;
-}
-
-// ---- Song files: Rust synth -> WAV -> IndexedDB cache ----
-function idb(){
- if(!songDbPromise){
-  songDbPromise=new Promise((res,rej)=>{
-   if(!window.indexedDB)return rej(new Error("no indexedDB"));
-   const r=indexedDB.open(SONG_DB,1);
-   r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(SONG_STORE))r.result.createObjectStore(SONG_STORE)};
-   r.onsuccess=()=>res(r.result);
-   r.onerror=()=>rej(r.error||new Error("indexedDB open failed"));
-   r.onblocked=()=>rej(new Error("indexedDB blocked"));
+  $("levelGrid").innerHTML="";
+  levels.forEach((lv,i)=>{
+    const open=i<unlocked, best=bests[i];
+    const card=document.createElement("button"); card.className="level-card"; card.disabled=!open;
+    card.innerHTML=`<span class="level-number">STAGE 0${i+1}</span><h3>${lv.name}</h3><p>${lv.description}</p><div class="level-meta"><span>${lv.bpm} BPM</span><span>${lv.notes} PULSES</span></div><span class="status">${open?(best?`BEST ${best.accuracy.toFixed(1)}%`:"AVAILABLE"):"LOCKED · CLEAR PREVIOUS"}</span>`;
+    card.addEventListener("click",()=>startLevel(i)); $("levelGrid").appendChild(card);
   });
- }
- return songDbPromise;
 }
-async function storeGet(id){
- try{
-  const db=await idb();
-  return await new Promise((res,rej)=>{const q=db.transaction(SONG_STORE,"readonly").objectStore(SONG_STORE).get(id);q.onsuccess=()=>res(q.result||null);q.onerror=()=>rej(q.error)});
- }catch(e){return null}
+function ensureAudio(){
+  if(!audioCtx){audioCtx=new (window.AudioContext||window.webkitAudioContext)();master=audioCtx.createGain();master.gain.value=soundOn?.22:0;master.connect(audioCtx.destination);}
+  if(audioCtx.state==="suspended")audioCtx.resume();
 }
-async function storePut(id,blob){
- try{
-  const db=await idb();
-  await new Promise((res,rej)=>{const tx=db.transaction(SONG_STORE,"readwrite");tx.objectStore(SONG_STORE).put(blob,id);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error||new Error("tx error"));tx.onabort=()=>rej(tx.error||new Error("tx aborted"))});
-  return true;
- }catch(e){console.warn("PULSES: song cache write failed.",e);return false}
+function tone(freq,duration=.07,type="sine",volume=.5,when=null){
+  if(!audioCtx||!soundOn)return;
+  const t=when??audioCtx.currentTime,osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+  osc.type=type;osc.frequency.setValueAtTime(freq,t);gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(volume,t+.006);gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  osc.connect(gain);gain.connect(master);osc.start(t);osc.stop(t+duration+.02);
 }
-function writeWav(buf,frames,sr){
- const v=new DataView(buf),str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
- str(0,"RIFF");v.setUint32(4,36+frames,true);str(8,"WAVE");str(12,"fmt ");
- v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);
- v.setUint32(28,sr,true);v.setUint16(32,1,true);v.setUint16(34,8,true);
- str(36,"data");v.setUint32(40,frames,true);
+function kick(t){tone(58,.12,"sine",.85,t);tone(110,.035,"triangle",.25,t+.005);}
+function scheduleMusic(){
+  if(!audioCtx||!running||paused)return;
+  const elapsed=(audioCtx.currentTime-levelStart)/ (beatMs/1000);
+  const beat=Math.floor(elapsed);
+  if(beat>musicBeat){for(let b=musicBeat+1;b<=beat;b++){const t=levelStart+b*beatMs/1000;kick(t);if(b%2===1)tone(740,.035,"square",.12,t);if(b%4===2)tone(330,.09,"triangle",.12,t+.02);}musicBeat=beat;}
 }
-function memRemember(id,buf){
- memSongs.delete(id);memSongs.set(id,buf);
- while(memSongs.size>2){const first=memSongs.keys().next().value;memSongs.delete(first)}
-}
-async function prepareSong(i,onUpdate){
- const l=LEVELS[i],id=songId(i);
- if(memSongs.has(id)){onUpdate({phase:"cache",frac:1});return memSongs.get(id)}
- onUpdate({phase:"check",frac:0});
- const cached=await storeGet(id);
- if(cached){
-  try{
-   const buf=await cached.arrayBuffer();
-   if(buf.byteLength>44){memRemember(id,buf);onUpdate({phase:"cache",frac:1});return buf}
-  }catch(e){console.warn("PULSES: cached song could not be read; re-rendering.",e)}
- }
- if(!core||!core.SongSynth){onUpdate({phase:"silent",frac:1});return null}
- onUpdate({phase:"render",frac:0});
- const synth=new core.SongSynth(l.bpm,l.bars,l.seed,new Float64Array(l.pattern));
- const sr=synth.sample_rate(),total=synth.total_frames();
- const wav=new ArrayBuffer(44+total);writeWav(wav,total,sr);
- const pcm=new Uint8Array(wav,44,total);
- const chunk=sr;
- for(let f=0;f<total;f+=chunk){
-  pcm.set(synth.render(Math.min(chunk,total-f)),f);
-  onUpdate({phase:"render",frac:Math.min(.96,(f+chunk)/total*.96)});
-  await new Promise(r=>setTimeout(r,0));
- }
- try{synth.free()}catch(_){}
- onUpdate({phase:"save",frac:.98});
- await storePut(id,new Blob([wav],{type:"audio/wav"}));
- memRemember(id,wav);
- onUpdate({phase:"ready",frac:1});
- return wav;
-}
-
-// ---- Splash rundown ----
-let splashWasCached=false;
-function splashOpen(i){
- const l=LEVELS[i];
- splashWasCached=false;
- $("#splashEyebrow").textContent="Level 0"+(i+1);
- $("#splashTitle").textContent=l.name;
- $("#splashMeta").textContent=l.bpm+" bpm · "+fmtTime(levelDuration(l))+" · "+countNotes(l.bars,l.pattern)+" pulses";
- $("#rdFile").textContent=songFile(i);
- $("#rdSource").textContent="device cache";
- $("#rdSize").textContent=(songBytes(l)/1048576).toFixed(1)+" MB";
- $("#splashStatus").textContent="Checking cache…";
- $("#splashPct").textContent="0%";
- $("#splashFill").style.transform="scaleX(0)";
- $("#splash").classList.add("show");
-}
-function hideSplash(){$("#splash").classList.remove("show")}
-function splashUpdate(i,st){
- const frac=Math.max(0,Math.min(1,Number.isFinite(st.frac)?st.frac:0));
- let source="device cache",status="Checking cache…";
- switch(st.phase){
-  case "check":break;
-  case "cache":splashWasCached=true;source="device cache";status="Loaded from cache";break;
-  case "render":source="generating locally";status="Rendering song file…";break;
-  case "save":source="generating locally";status="Saving to cache…";break;
-  case "decode":source=splashWasCached?"device cache":"saved to cache";status="Loading audio…";break;
-  case "silent":source="unavailable";status="Audio unavailable · silent run";break;
-  case "ready":source=splashWasCached?"device cache":"saved to cache";status="Ready";break;
- }
- $("#rdSource").textContent=source;
- $("#splashStatus").textContent=status;
- const pct=st.phase==="ready"||st.phase==="cache"||st.phase==="silent"?100:Math.round(frac*100);
- $("#splashPct").textContent=pct+"%";
- $("#splashFill").style.transform="scaleX("+(pct/100)+")";
-}
-
-// ---- Playback ----
-let songWhen=0,songOff=0,songLive=false;
-const AUDIO_LEAD=0.03;
-function stopSong(){if(songSrc){try{songSrc.stop()}catch(_){}songSrc=null}songLive=false}
-// The real audio output clock: which context time is being heard at which
-// performance time. getOutputTimestamp reports the device-level pair; the
-// output/base latency is the fallback when it is not available.
-function outputMap(){
- if(!ctx)return null;
- try{
-  if(ctx.getOutputTimestamp){const ts=ctx.getOutputTimestamp();if(ts&&ts.contextTime>0&&ts.performanceTime>0)return{ctx:ts.contextTime,perf:ts.performanceTime}}
- }catch(_){}
- const lat=ctx.outputLatency||ctx.baseLatency||0;
- return{ctx:ctx.currentTime-lat,perf:performance.now()};
-}
-// Keep startPerf locked to the audio actually leaving the device, so every
-// ring lands on the beat the listener hears even if the two clocks drift.
-function anchorToAudio(){
- if(!songLive||!sound||!songSrc||!ctx||ctx.state!=="running")return;
- const m=outputMap();if(!m)return;
- const now=performance.now();
- const heard=((m.ctx-songWhen+songOff)*1000)+(now-m.perf);
- const err=heard-(now-startPerf);
- if(Math.abs(err)<0.2)return;
- startPerf-=Math.max(-3,Math.min(3,err));
-}
-// Starts or resumes the song sample-aligned with the game clock: schedule it a
-// little ahead and begin at the exact offset the run will have reached by the
-// time that audio emerges from the output. Offset 0 at a fresh run is placed
-// so it is heard exactly at startPerf (after the pre-roll).
-function playAligned(){
- stopSong();
- if(!sound||!songBuffer||!ctx)return;
- const start=()=>{
-  if(!sound||!songBuffer||!ctx||ctx.state!=="running"||!playing||paused||songSrc)return;
-  try{
-   const m=outputMap(),now=performance.now();
-   let when,off;
-   const target=m?m.ctx+(startPerf-m.perf)/1000:NaN;
-   if(m&&target>=ctx.currentTime+AUDIO_LEAD){
-    when=target;off=0;
-   }else{
-    when=ctx.currentTime+AUDIO_LEAD;
-    const perfWhen=m?m.perf+(when-m.ctx)*1000:now+AUDIO_LEAD*1000;
-    if(startPerf>now){startPerf=perfWhen;off=0}
-    else off=Math.max(0,(perfWhen-startPerf)/1000);
-   }
-   const s=ctx.createBufferSource();s.buffer=songBuffer;s.connect(master);
-   const o=Math.min(off,Math.max(0,songBuffer.duration-.01));
-   s.start(when,o);songSrc=s;songWhen=when;songOff=o;songLive=true;
-  }catch(e){console.warn("PULSES: song playback failed.",e)}
- };
- if(ctx.state==="running")start();
- else ctx.resume().then(start).catch(e=>console.warn("PULSES: audio resume failed.",e));
-}
-function tone(at,freq,dur,vol,type="sine",slideTo=0){
- if(!sound||!ctx||!master||ctx.state!=="running")return;
- try{
-  const o=ctx.createOscillator(),g=ctx.createGain();
-  o.type=type;o.frequency.setValueAtTime(freq,at);
-  if(slideTo)o.frequency.exponentialRampToValueAtTime(slideTo,at+dur);
-  g.gain.setValueAtTime(.0001,at);
-  g.gain.exponentialRampToValueAtTime(Math.max(.0002,vol),at+.008);
-  g.gain.exponentialRampToValueAtTime(.0001,at+dur);
-  o.connect(g).connect(master);o.start(at);o.stop(at+dur+.02);
- }catch(e){console.warn("PULSES: skipped an audio cue.",e)}
-}
-function beep(at,freq,dur,vol){tone(at,freq,dur,vol,"sine")}
-
-// ---- Run flow ----
-const ABORT={};
-async function startLevel(i){
- if(!Number.isInteger(i)||i<0||i>=LEVELS.length||i>=unlocked)return;
- clearAutoRetry();
- const token=++runToken;
- stopSong();playing=false;paused=false;finished=false;cancelAnimationFrame(raf);
- level=i;session=null;hitFx=null;
- const L=LEVELS[i];
- show("game");
- $("#levelEyebrow").textContent="Level 0"+(i+1);$("#levelTitle").textContent=L.name;
- $("#judgment").textContent="ready";$("#judgment").style.color=TIER[0];
- $("#hitHint").classList.remove("hide");
- updateProgressUI(0);
- splashOpen(i);
- const ctxA=getAudio();
- let wav=null;
- try{
-  wav=await prepareSong(i,st=>{if(token!==runToken)throw ABORT;splashUpdate(i,st)});
-  if(token!==runToken)throw ABORT;
- }catch(e){
-  if(e===ABORT)return;
-  console.warn("PULSES: song preparation failed.",e);
-  splashUpdate(i,{phase:"silent",frac:1});
- }
- if(token!==runToken)return;
- let buf=null;
- if(wav&&ctxA){
-  splashUpdate(i,{phase:"decode",frac:1});
-  await new Promise(r=>setTimeout(r,16));
-  if(token!==runToken)return;
-  try{buf=await ctxA.decodeAudioData(wav.slice(0))}catch(e){console.warn("PULSES: song decode failed.",e)}
- }
- if(token!==runToken)return;
- if(wav&&buf)splashUpdate(i,{phase:"ready",frac:1});
- else splashUpdate(i,{phase:"silent",frac:1});
- await new Promise(r=>setTimeout(r,380));
- if(token!==runToken)return;
- hideSplash();
- startRun(i,buf);
-}
-function startRun(i,buf){
- level=i;session=newSession(LEVELS[i]);hitFx=null;
- finished=paused=false;playing=true;songBuffer=buf;
- getAudio();
- startPerf=performance.now()+PREROLL_MS;lastElapsed=-PREROLL_MS;lastDrawAt=-1e9;lastPctShown=-1;
- updateHud();updateProgressUI(0);
- playAligned();
- cancelAnimationFrame(raf);loop();
-}
-let trackFill=null,hudProgress=null,lastPctShown=-1;
-function updateProgressUI(pct){
- const p=Math.max(0,Math.min(100,pct));
- if(!trackFill)trackFill=$("#trackFill");
- trackFill.style.transform="scaleX("+(p/100)+")";
- const n=Math.floor(p);
- if(n!==lastPctShown){lastPctShown=n;if(!hudProgress)hudProgress=$("#progressPct");hudProgress.textContent=n+"%"}
-}
-function halfText(tier){return (WINDOW_HALF[tier]??WINDOW_HALF[0]).toFixed(2).replace(/0$/,"").replace(/\.$/,"")}
-function triggerHit(tier){
- const color=TIER[tier]||TIER[0];
- hitFx={at:performance.now(),color};
- feedback(TIER_LABEL[tier]||"perfect",color);
- $("#hitHint").classList.add("hide");
- if(ctx&&ctx.state==="running")beep(ctx.currentTime,880+90*tier,.035,.04);
-}
-function triggerMiss(){
- hitFx={at:performance.now(),color:TIER[3]};
- feedback("miss",TIER[3]);
- if(ctx&&ctx.state==="running")beep(ctx.currentTime,140,.14,.06);
-}
-function judge(){
- if(!playing||paused||finished||!session)return;
- const out=session.tap(performance.now()-startPerf);
- if(out===1){triggerHit(session.tier(session.last_index()));updateHud()}
- else if(out===0)failRun(session.last_delta(),true);
-}
-function feedback(s,c,pop=true){
- const el=$("#judgment");
- el.textContent=s;el.style.color=c;
- if(pop&&!reduceMotion&&el.animate)el.animate([{transform:"translateX(-50%) scale(1.14)"},{transform:"translateX(-50%) scale(1)"}],{duration:160,easing:"cubic-bezier(.2,.8,.2,1)"});
-}
-function updateHud(){
- if(!session)return;
- $("#score").textContent=String(session.score()).padStart(6,"0");
- $("#hits").textContent=session.hits()+"/"+session.len();
- const ni=session.next_index(),el=$("#nextWindow");
- if(ni<session.len()){const tier=session.tier(ni);el.textContent="±"+halfText(tier)+" ms";el.style.color=TIER[tier]||TIER[0]}
- else{el.textContent="—";el.style.color="var(--scope-muted)"}
-}
-function clearAutoRetry(){if(autoRetryTimer){clearTimeout(autoRetryTimer);autoRetryTimer=0}}
-function finishRun(passed,detail){
- clearAutoRetry();
- const sc=session?session.score():0,total=session?session.len():0,hits=session?session.hits():0;
- const pct=session?Math.floor(session.progress(performance.now()-startPerf)):0;
- $("#resultEyebrow").textContent=passed?"Level cleared":"Timing missed";
- $("#resultTitle").innerHTML=passed?"Signal <em>stable.</em>":"Signal <em>lost.</em>";
- $("#resultScore").textContent=sc.toLocaleString();
- $("#resultPulses").textContent=hits+"/"+total;
- $("#resultReached").textContent=(passed?100:pct)+"%";
- $("#resultMessage").textContent=detail+(autoRetry&&!passed?" Retrying from the start…":"");
- $("#nextBtn").style.display=passed&&level<4?"":"none";$("#nextBtn").disabled=!passed;
- $("#result").classList.add("show");renderLevels();
- if(!passed&&autoRetry){
-  const lv=level;
-  autoRetryTimer=setTimeout(()=>{autoRetryTimer=0;if(!playing&&lv===level&&document.querySelector("#result").classList.contains("show"))startLevel(lv)},1600);
- }
-}
-function failRun(delta,tapped){
- if(finished)return;finished=true;playing=false;stopSong();cancelAnimationFrame(raf);
- triggerMiss();
- if(session)updateProgressUI(session.progress(performance.now()-startPerf));
- updateHud();
- const idx=session?session.last_index():0,total=session?session.len():0;
- let detail;
- if(tapped){
-  detail=!Number.isFinite(delta)?"Pulse "+(idx+1)+" was mistimed.":
-   delta<0?"Too early by "+Math.abs(delta).toFixed(1)+" ms — pulse "+(idx+1)+" of "+total+".":
-   "Too late by "+delta.toFixed(1)+" ms — pulse "+(idx+1)+" of "+total+".";
- }else detail="Pulse "+(idx+1)+" of "+total+" slipped past its window.";
- finishRun(false,detail+" One miss ends the run.");
-}
-function completeRun(){
- if(finished)return;finished=true;playing=false;stopSong();cancelAnimationFrame(raf);
- updateProgressUI(100);updateHud();
- const idx=level,sc=session?session.score():0;
- best[idx]=Math.max(Number(best[idx]||0),sc);
- unlocked=Math.max(unlocked,Math.min(5,idx+2));
- writeSave("pulses-best-ring",best);try{localStorage.setItem("pulses-unlocked",String(unlocked))}catch(e){console.warn("PULSES: unlock progress could not be saved.",e)}
- finishRun(true,idx===4?"All five levels cleared. You reached the limit.":"Next frequency unlocked.");
-}
-function pause(){if(!playing||paused)return;lastElapsed=performance.now()-startPerf;paused=true;stopSong();cancelAnimationFrame(raf);$("#pause").classList.add("show")}
-function resume(){if(!paused||!playing)return;paused=false;startPerf=performance.now()-lastElapsed;$("#pause").classList.remove("show");getAudio();playAligned();loop()}
-
-const DRAW_MS=1000/60,TAU=Math.PI*2;
-let lastDrawAt=-1e9,ctx2d=null,cw=0,ch=0,cd=0;
-function loop(){
- if(!playing||paused)return;
- anchorToAudio();
- const now=performance.now()-startPerf;lastElapsed=now;
- if(session){
-  if(session.tick(now)>0){failRun(session.last_delta(),false);return}
-  updateProgressUI(session.progress(now));
-  if(session.done(now)){completeRun();return}
-  const t=performance.now();
-  if(t-lastDrawAt>=DRAW_MS-2){lastDrawAt=t;draw(now)}
- }
- raf=requestAnimationFrame(loop);
-}
-function draw(now){
- if(!ctx2d){ctx2d=$("#arena").getContext("2d",{alpha:true});if(!ctx2d)return}
- const c=ctx2d.canvas,w=c.clientWidth,h=c.clientHeight;
- if(!w||!h||!session)return;
- const d=Math.min(window.devicePixelRatio||1,1.5);
- if(cw!==w||ch!==h||cd!==d){cw=w;ch=h;cd=d;c.width=Math.round(w*d);c.height=Math.round(h*d);ctx2d.setTransform(d,0,0,d,0,0)}
- const g=ctx2d,x=w/2,y=h/2,m=Math.min(w,h),rMax=m*.43,r0=m*.165,approach=approachMs();
- g.clearRect(0,0,w,h);
-
- // spawn boundary (dashed) and faint mid guide
- g.setLineDash([2,7]);g.lineWidth=1;g.strokeStyle="rgba(242,240,233,.22)";g.beginPath();g.arc(x,y,rMax,0,TAU);g.stroke();g.setLineDash([]);
- g.strokeStyle="rgba(242,240,233,.04)";g.beginPath();g.arc(x,y,r0+(rMax-r0)*.5,0,TAU);g.stroke();
-
- // incoming rings travel from the boundary inward onto the hit ring (60 Hz steps; cheap strokes: no shadows, no disc fills)
- const total=session.len();
- for(let i=session.next_index();i<total;i++){
-  const dt=session.time(i)-now;if(dt>approach)break;if(dt< -130)continue;
-  // 1 at the outer spawn boundary, 0 on the blue hit ring at the note time (osu-style approach)
-  const p=Math.max(-.1,Math.min(1,dt/approach)),close=1-Math.max(0,p);
-  const tier=session.tier(i),col=TIER[tier]||TIER[0];
-  const rad=r0+(rMax-r0)*p,alpha=.2+.8*close,lw=2+2.4*close+tier*.35;
-  g.strokeStyle=col;
-  g.globalAlpha=alpha*.15;g.lineWidth=lw+8;g.beginPath();g.arc(x,y,rad,0,TAU);g.stroke();
-  g.globalAlpha=alpha;g.lineWidth=lw;g.beginPath();g.arc(x,y,rad,0,TAU);g.stroke();
-  if(tier>0){g.globalAlpha=.22+.45*close;g.lineWidth=1+close;g.beginPath();g.arc(x,y,Math.max(r0*.3,rad-7),0,TAU);g.stroke()}
- }
- g.globalAlpha=1;
-
- // beat pulse stays on the hit ring itself; nothing spawns outward from it
- const beat=60000/LEVELS[level].bpm;
- const phase=playing?(((now%beat)+beat)%beat)/beat:0;
- const kick=1-phase;
- g.strokeStyle="#5B72FF";g.globalAlpha=.16*kick;g.lineWidth=10;
- g.beginPath();g.arc(x,y,r0,0,TAU);g.stroke();
-
- // hit ring (cobalt)
- g.globalAlpha=.22+.1*kick;g.lineWidth=11+8*kick;
- g.beginPath();g.arc(x,y,r0,0,TAU);g.stroke();
- g.globalAlpha=1;g.lineWidth=3+1.1*kick;
- g.beginPath();g.arc(x,y,r0,0,TAU);g.stroke();
- g.strokeStyle="rgba(242,240,233,.9)";g.lineWidth=1.25;g.beginPath();g.arc(x,y,r0,0,TAU);g.stroke();
- g.strokeStyle="rgba(242,240,233,.14)";g.lineWidth=1;g.beginPath();g.arc(x,y,r0-8,0,TAU);g.stroke();
- g.fillStyle=TIER[0];g.beginPath();g.arc(x,y,2.6+kick*1.8,0,TAU);g.fill();
-
- // hit/miss flash stays on the hit ring and core, never a ring travelling outward
- if(hitFx){
-  const age=(performance.now()-hitFx.at)/280;
-  if(age>=1)hitFx=null;
-  else{
-   const k=1-age;
-   g.strokeStyle=hitFx.color;
-   g.globalAlpha=k*.25;g.lineWidth=8+18*k;g.beginPath();g.arc(x,y,r0,0,TAU);g.stroke();
-   g.globalAlpha=k;g.lineWidth=2+6*k;g.beginPath();g.arc(x,y,r0,0,TAU);g.stroke();
-   g.fillStyle=hitFx.color;g.globalAlpha=k*.9;g.beginPath();g.arc(x,y,4+8*k,0,TAU);g.fill();
-   g.globalAlpha=1;
+let musicBeat=-1;
+function makeChart(lv){
+  const chart=[];let time=1500;
+  for(let i=0;i<lv.notes;i++){
+    const tier=lv.tiers[Math.min(lv.tiers.length-1,Math.floor((i/lv.notes)*lv.tiers.length))];
+    // Progressive syncopation: later stages occasionally place notes on subdivisions.
+    const subdivision=lv.complexity>1.2 && i%7===4 ? .5 : (lv.complexity>1.6 && i%11===7 ? .75 : 1);
+    time+=beatMs*subdivision;
+    chart.push({time,tier,hit:false});
   }
- }
+  return chart;
 }
-function exitLevels(){
- runToken++;stopSong();playing=false;paused=false;finished=false;cancelAnimationFrame(raf);
- songBuffer=null;hideSplash();renderLevels();show("levels");
+function startLevel(index){
+  currentLevel=index;const lv=levels[index];ensureAudio();
+  core?.reset();fallbackStats={score:0,combo:0,maxCombo:0,hits:0,misses:0,framePerfects:0,totalError:0};
+  beatMs=60000/lv.bpm;notes=makeChart(lv);noteIndex=0;running=true;paused=false;
+  $("levelName").textContent=`LEVEL 0${index+1} / ${lv.name}`;$("bpmValue").textContent=lv.bpm;
+  $("judgment").textContent="GET READY";$("timingText").textContent="FIRST PULSE INCOMING";
+  showScreen("gameScreen");updateStats();renderProgress();
+  // Audio clock is the master timeline; visual animation only interpolates it.
+  const lead=audioCtx?audioCtx.currentTime+.9:0;levelStart=lead;startAt=performance.now()+900;musicBeat=-1;
+  if(audioCtx){for(let b=0;b<4;b++){const t=lead+b*beatMs/1000;kick(t);if(b%2)tone(740,.04,"square",.12,t);}}
+  cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);
 }
-$("#discover").addEventListener("click",()=>{renderLevels();show("levels")});
-document.querySelectorAll(".back-home").forEach(b=>b.addEventListener("click",()=>show("home")));
-$("#splashCancel").addEventListener("click",()=>{runToken++;hideSplash();show("levels")});
-$("#game").addEventListener("pointerdown",e=>{
- if(e.target.closest("button"))return;
- e.preventDefault();judge();
-});
-window.addEventListener("keydown",e=>{if(e.code==="Space"||e.code==="Enter"){e.preventDefault();if(!paused&&!e.repeat)judge()}if(e.code==="Escape"&&!e.repeat){if(paused)resume();else pause()}});
-$("#pauseBtn").addEventListener("click",pause);$("#resumeBtn").addEventListener("click",resume);
-$("#restartBtn").addEventListener("click",()=>{$("#pause").classList.remove("show");startLevel(level)});
-$("#exitGame").addEventListener("click",exitLevels);$("#pauseExit").addEventListener("click",exitLevels);
-$("#retryBtn").addEventListener("click",()=>{clearAutoRetry();$("#result").classList.remove("show");startLevel(level)});
-$("#resultLevels").addEventListener("click",()=>{clearAutoRetry();$("#result").classList.remove("show");exitLevels()});
-function syncSettings(){
- const t=$("#autoRetryToggle");
- t.setAttribute("aria-checked",String(autoRetry));t.classList.toggle("on",autoRetry);
+function frame(now){
+  if(!running||paused)return;
+  const elapsed=now-startAt;
+  if(audioCtx)scheduleMusic();
+  drawArena(now);
+  while(noteIndex<notes.length && notes[noteIndex].time<elapsed-170){if(!notes[noteIndex].hit){registerMiss();notes[noteIndex].hit=true;}noteIndex++;}
+  if(noteIndex>=notes.length && elapsed>notes[notes.length-1].time+500){finishLevel();return;}
+  raf=requestAnimationFrame(frame);
 }
-$("#settingsBtn").addEventListener("click",()=>{syncSettings();$("#settings").classList.add("show")});
-$("#closeSettings").addEventListener("click",()=>$("#settings").classList.remove("show"));
-$("#autoRetryToggle").addEventListener("click",()=>{autoRetry=!autoRetry;writeSave("pulses-auto-retry",autoRetry);syncSettings()});
-$("#nextBtn").addEventListener("click",()=>{if(level<4)startLevel(level+1);else{$("#result").classList.remove("show");renderLevels();show("levels")}});
-$("#soundToggle").addEventListener("click",()=>{
- sound=!sound;
- const btn=$("#soundToggle");
- btn.setAttribute("aria-pressed",String(sound));
- btn.setAttribute("aria-label",sound?"Turn sound off":"Turn sound on");
- if(!sound)stopSong();
- else if(playing&&!paused)playAligned();
-});
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden && playing && !paused) pause();
-});
-window.addEventListener("pagehide", () => {
-  if (playing && !paused) pause();
-});
+const canvas=$("arena"),ctx=canvas.getContext("2d");
+function resizeCanvas(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.floor(r.width*d));canvas.height=Math.max(1,Math.floor(r.height*d));}
+new ResizeObserver(resizeCanvas).observe(canvas);
+function drawArena(now){
+  const w=canvas.width,h=canvas.height,cx=w/2,cy=h/2,r=Math.min(w,h)*.31,dpr=Math.min(devicePixelRatio||1,2);
+  ctx.clearRect(0,0,w,h);
+  // Subtle radial grid.
+  for(let i=1;i<=4;i++){ctx.beginPath();ctx.arc(cx,cy,r*i/4,0,Math.PI*2);ctx.strokeStyle=`rgba(120,160,175,${.045+i*.009})`;ctx.lineWidth=1*dpr;ctx.stroke();}
+  for(let a=0;a<12;a++){const ang=a*Math.PI/6;ctx.beginPath();ctx.moveTo(cx+Math.cos(ang)*r*.92,cy+Math.sin(ang)*r*.92);ctx.lineTo(cx+Math.cos(ang)*r*1.08,cy+Math.sin(ang)*r*1.08);ctx.strokeStyle="#25333d";ctx.stroke();}
+  const active=notes.slice(noteIndex,noteIndex+4).filter(n=>!n.hit);
+  active.forEach(n=>{
+    const dt=n.time-(now-startAt),progress=1-dt/1900,rad=r*(1.75-progress*.75),color=tierInfo[n.tier].color;
+    if(progress>-0.15&&progress<1.1){ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.strokeStyle=color;ctx.globalAlpha=Math.max(.08,1-progress*.85);ctx.lineWidth=(2.3+(1-progress)*1.2)*dpr;ctx.shadowColor=color;ctx.shadowBlur=13*dpr;ctx.stroke();ctx.shadowBlur=0;ctx.globalAlpha=1;}
+  });
+  // Central target ring.
+  ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.strokeStyle="#42d6c5";ctx.lineWidth=2*dpr;ctx.shadowColor="#42d6c5";ctx.shadowBlur=18*dpr;ctx.stroke();ctx.shadowBlur=0;
+  ctx.beginPath();ctx.arc(cx,cy,5*dpr,0,Math.PI*2);ctx.fillStyle="#42d6c5";ctx.fill();
+  if(hitFlash>0){ctx.beginPath();ctx.arc(cx,cy,r+hitFlash*18*dpr,0,Math.PI*2);ctx.strokeStyle=`rgba(66,214,197,${hitFlash*.4})`;ctx.lineWidth=2*dpr;ctx.stroke();hitFlash=Math.max(0,hitFlash-.04);}
+}
+function inputHit(){
+  if(!running||paused)return;
+  const elapsed=performance.now()-startAt;
+  while(noteIndex<notes.length && notes[noteIndex].hit) noteIndex++;
+  const idx=noteIndex;
+  const candidate=notes[idx];
+  if(!candidate){showJudgment("SESSION ENDING","NO PULSES LEFT","#42d6c5");return;}
+  const offset=elapsed-candidate.time;
+  if(Math.abs(offset)>170){showJudgment("OFF BEAT","TOO EARLY / LATE","#ff5263");tone(150,.08,"sawtooth",.18);return;}
+  candidate.hit=true;
+  const label=judge(offset,candidate.tier);
+  const color=label==="MISS"?"#ff5263":tierInfo[candidate.tier].color;
+  showJudgment(label,`${offset<0?"EARLY":"LATE"} · ${Math.abs(offset).toFixed(1)} MS`,color);
+  hitFlash=1;updateStats();renderProgress();
+  tone(label==="FRAME PERFECT"?1050:label==="PERFECT"?880:label==="MISS"?130:660,.055,label==="MISS"?"sawtooth":"sine",.18);
+}
+function judge(offset,tier){
+  if(wasmReady){return core.judge(offset,tier===0?RingTier.Standard:tier===1?RingTier.Hz60:tier===2?RingTier.Hz120:RingTier.Hz240);}
+  const s=fallbackStats,e=Math.abs(offset),window=tierInfo[tier].half;
+  let label,base;
+  if(e<=window){label="FRAME PERFECT";base=1200;s.framePerfects++;}
+  else if(e<=25){label="PERFECT";base=1000;}else if(e<=50){label="GREAT";base=750;}else if(e<=85){label="GOOD";base=500;}else if(e<=125){label="WEAK";base=200;}else{return registerMiss(),"MISS";}
+  s.hits++;s.combo++;s.maxCombo=Math.max(s.maxCombo,s.combo);s.totalError+=e;s.score+=base*(1+Math.min(9,Math.floor(s.combo/10)));return label;
+}
+function registerMiss(){if(wasmReady){core.judge(999, RingTier.Standard);}else{fallbackStats.misses++;fallbackStats.combo=0;}updateStats();renderProgress();}
+function stats(){if(wasmReady)return {score:core.score(),combo:core.combo(),maxCombo:core.max_combo(),hits:core.hits(),misses:core.misses(),framePerfects:core.frame_perfects(),accuracy:core.accuracy()};const s=fallbackStats,total=s.hits+s.misses;return {...s,accuracy:total?s.hits/total*100:100};}
+function updateStats(){const s=stats();$("scoreValue").textContent=String(s.score).padStart(6,"0");$("comboValue").innerHTML=`${s.combo}<span>x</span>`;$("accuracyValue").innerHTML=`${s.accuracy.toFixed(1)}<span>%</span>`;}
+function renderProgress(){const s=stats(),done=s.hits+s.misses,total=levels[currentLevel].notes;$("progressText").textContent=`${Math.min(done,total)} / ${total}`;$("progressBar").style.width=`${Math.min(100,done/total*100)}%`;const next=notes.slice(noteIndex).find(n=>!n.hit);$("tierLabel").textContent=next?tierInfo[next.tier].name:"—";}
+function showJudgment(title,detail,color){$("judgment").textContent=title;$("judgment").style.color=color;$("timingText").textContent=detail;}
+function finishLevel(){
+  running=false;cancelAnimationFrame(raf);const s=stats(),lv=levels[currentLevel],passed=s.accuracy>=lv.accuracy;
+  const previous=bests[currentLevel];if(!previous||s.score>previous.score)bests[currentLevel]={score:s.score,accuracy:s.accuracy,maxCombo:s.maxCombo};
+  if(passed&&currentLevel+1<levels.length)unlocked=Math.max(unlocked,currentLevel+2);
+  localStorage.setItem("pulses-bests",JSON.stringify(bests));localStorage.setItem("pulses-unlocked",String(unlocked));
+  $("resultKicker").textContent=passed?"LEVEL CLEARED":"LEVEL FAILED";$("resultTitle").textContent=passed?(currentLevel===4?"YOU MASTERED IT.":"STAGE COMPLETE."):"KEEP PRACTICING.";
+  $("resultMessage").textContent=passed?`You cleared ${lv.name.toLowerCase()} with ${s.accuracy.toFixed(1)}% accuracy.`:`You need ${lv.accuracy}% accuracy to pass. Your run reached ${s.accuracy.toFixed(1)}%.`;
+  $("resultScore").textContent=s.score.toLocaleString();$("resultAccuracy").textContent=`${s.accuracy.toFixed(1)}%`;$("resultCombo").textContent=`${s.maxCombo}x`;
+  $("nextButton").style.display=passed&&currentLevel<4?"inline-block":"none";$("nextButton").textContent=currentLevel===3?"FINAL LEVEL ↗":"NEXT LEVEL ↗";
+  showScreen("resultScreen");renderLevels();
+}
+function togglePause(){
+  if(!running)return;paused=!paused;
+  if(paused){cancelAnimationFrame(raf);$("pauseButton").textContent="▶";$("judgment").textContent="PAUSED";if(audioCtx)master.gain.setTargetAtTime(0,audioCtx.currentTime,.03);}
+  else{const shift=performance.now()-pauseAt;startAt+=shift;if(audioCtx){levelStart+=shift/1000;master.gain.setTargetAtTime(soundOn?.22:0,audioCtx.currentTime,.03);}pauseAt=0;$("pauseButton").textContent="Ⅱ";raf=requestAnimationFrame(frame);}
+  if(paused)pauseAt=performance.now();
+}
+let pauseAt=0;
+function exitGame(){running=false;paused=false;cancelAnimationFrame(raf);if(audioCtx)master.gain.setTargetAtTime(soundOn?.22:0,audioCtx.currentTime,.03);renderLevels();showScreen("levelsScreen");}
+function showToast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),1800);}
 
-syncSettings();
-renderLevels();
+$("levelsButton").onclick=()=>{renderLevels();showScreen("levelsScreen");};
+$("homeButton").onclick=()=>showScreen("homeScreen");
+$("startButton").onclick=()=>{renderLevels();showScreen("levelsScreen");};
+$("howButton").onclick=()=>$("howModal").classList.add("open");
+$("closeModal").onclick=()=>$("howModal").classList.remove("open");
+$("howModal").onclick=e=>{if(e.target.id==="howModal")$("howModal").classList.remove("open");};
+$("exitButton").onclick=exitGame;$("pauseButton").onclick=togglePause;$("hitButton").onclick=inputHit;
+$("nextButton").onclick=()=>startLevel(Math.min(4,currentLevel+1));
+$("retryButton").onclick=()=>startLevel(currentLevel);
+$("resultLevelsButton").onclick=()=>{renderLevels();showScreen("levelsScreen");};
+$("soundToggle").onclick=()=>{soundOn=!soundOn;if(master)master.gain.setTargetAtTime(soundOn?.22:0,audioCtx.currentTime,.03);$("soundToggle").style.opacity=soundOn?"1":".4";showToast(soundOn?"SOUND ENABLED":"SOUND MUTED");};
+window.addEventListener("keydown",e=>{if(["Space","Enter"].includes(e.code)){if(e.repeat)return;e.preventDefault();inputHit();}if(e.code==="Escape"&&running)togglePause();});
+window.addEventListener("blur",()=>{if(running&&!paused)togglePause();});
+
+canvas.addEventListener("pointerdown", (e)=>{ if(e.target!==$("hitButton")) inputHit(); });
