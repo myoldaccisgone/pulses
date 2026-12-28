@@ -55,6 +55,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
           p = "src-tauri/gen/android/app/src/main/AndroidManifest.xml"
           tree = ET.parse(p)
           root = tree.getroot()
@@ -64,6 +65,11 @@ jobs:
               raise SystemExit("Android activity element not found")
           activity.set(ns + "screenOrientation", "portrait")
           tree.write(p, encoding="utf-8", xml_declaration=True)
+          # Validate the serialized manifest and namespace before Gradle consumes it.
+          serialized = open(p, encoding="utf-8").read()
+          if "xmlns:android=" not in serialized or "android:screenOrientation=\"portrait\"" not in serialized:
+              raise SystemExit("Android manifest namespace/orientation serialization failed")
+          ET.parse(p)
           PY
       - name: Build arm64 debug APK
         run: npx tauri android build --debug --apk --target aarch64 --ci
