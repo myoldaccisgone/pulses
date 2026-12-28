@@ -1,7 +1,7 @@
 {
   "name": "pulses-android",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "build:wasm": "wasm-pack build --target web --out-dir web/pkg --out-name pulses_core",
