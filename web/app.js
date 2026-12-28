@@ -221,16 +221,59 @@ function splashUpdate(i,st){
 }
 
 // ---- Playback ----
-function stopSong(){if(songSrc){try{songSrc.stop()}catch(_){}songSrc=null}}
-function playSong(offsetSec){
+let songWhen=0,songOff=0,songLive=false;
+const AUDIO_LEAD=0.03;
+function stopSong(){if(songSrc){try{songSrc.stop()}catch(_){}songSrc=null}songLive=false}
+// The real audio output clock: which context time is being heard at which
+// performance time. getOutputTimestamp reports the device-level pair; the
+// output/base latency is the fallback when it is not available.
+function outputMap(){
+ if(!ctx)return null;
+ try{
+  if(ctx.getOutputTimestamp){const ts=ctx.getOutputTimestamp();if(ts&&ts.contextTime>0&&ts.performanceTime>0)return{ctx:ts.contextTime,perf:ts.performanceTime}}
+ }catch(_){}
+ const lat=ctx.outputLatency||ctx.baseLatency||0;
+ return{ctx:ctx.currentTime-lat,perf:performance.now()};
+}
+// Keep startPerf locked to the audio actually leaving the device, so every
+// ring lands on the beat the listener hears even if the two clocks drift.
+function anchorToAudio(){
+ if(!songLive||!sound||!songSrc||!ctx||ctx.state!=="running")return;
+ const m=outputMap();if(!m)return;
+ const now=performance.now();
+ const heard=((m.ctx-songWhen+songOff)*1000)+(now-m.perf);
+ const err=heard-(now-startPerf);
+ if(Math.abs(err)<0.2)return;
+ startPerf-=Math.max(-3,Math.min(3,err));
+}
+// Starts or resumes the song sample-aligned with the game clock: schedule it a
+// little ahead and begin at the exact offset the run will have reached by the
+// time that audio emerges from the output. Offset 0 at a fresh run is placed
+// so it is heard exactly at startPerf (after the pre-roll).
+function playAligned(){
  stopSong();
  if(!sound||!songBuffer||!ctx)return;
- try{
-  const s=ctx.createBufferSource();s.buffer=songBuffer;s.connect(master);
-  const when=ctx.currentTime+Math.max(0,(startPerf-performance.now())/1000);
-  const off=Math.max(0,Math.min(offsetSec,songBuffer.duration-.02));
-  s.start(when,off);songSrc=s;
- }catch(e){console.warn("PULSES: song playback failed.",e)}
+ const start=()=>{
+  if(!sound||!songBuffer||!ctx||ctx.state!=="running"||!playing||paused||songSrc)return;
+  try{
+   const m=outputMap(),now=performance.now();
+   let when,off;
+   const target=m?m.ctx+(startPerf-m.perf)/1000:NaN;
+   if(m&&target>=ctx.currentTime+AUDIO_LEAD){
+    when=target;off=0;
+   }else{
+    when=ctx.currentTime+AUDIO_LEAD;
+    const perfWhen=m?m.perf+(when-m.ctx)*1000:now+AUDIO_LEAD*1000;
+    if(startPerf>now){startPerf=perfWhen;off=0}
+    else off=Math.max(0,(perfWhen-startPerf)/1000);
+   }
+   const s=ctx.createBufferSource();s.buffer=songBuffer;s.connect(master);
+   const o=Math.min(off,Math.max(0,songBuffer.duration-.01));
+   s.start(when,o);songSrc=s;songWhen=when;songOff=o;songLive=true;
+  }catch(e){console.warn("PULSES: song playback failed.",e)}
+ };
+ if(ctx.state==="running")start();
+ else ctx.resume().then(start).catch(e=>console.warn("PULSES: audio resume failed.",e));
 }
 function tone(at,freq,dur,vol,type="sine",slideTo=0){
  if(!sound||!ctx||!master||ctx.state!=="running")return;
@@ -293,7 +336,7 @@ function startRun(i,buf){
  getAudio();
  startPerf=performance.now()+PREROLL_MS;lastElapsed=-PREROLL_MS;lastDrawAt=-1e9;lastPctShown=-1;
  updateHud();updateProgressUI(0);
- playSong(0);
+ playAligned();
  cancelAnimationFrame(raf);loop();
 }
 let trackFill=null,hudProgress=null,lastPctShown=-1;
@@ -378,12 +421,13 @@ function completeRun(){
  finishRun(true,idx===4?"All five levels cleared. You reached the limit.":"Next frequency unlocked.");
 }
 function pause(){if(!playing||paused)return;lastElapsed=performance.now()-startPerf;paused=true;stopSong();cancelAnimationFrame(raf);$("#pause").classList.add("show")}
-function resume(){if(!paused||!playing)return;paused=false;startPerf=performance.now()-lastElapsed;$("#pause").classList.remove("show");getAudio();playSong(Math.max(0,lastElapsed/1000));loop()}
+function resume(){if(!paused||!playing)return;paused=false;startPerf=performance.now()-lastElapsed;$("#pause").classList.remove("show");getAudio();playAligned();loop()}
 
 const DRAW_MS=1000/60,TAU=Math.PI*2;
 let lastDrawAt=-1e9,ctx2d=null,cw=0,ch=0,cd=0;
 function loop(){
  if(!playing||paused)return;
+ anchorToAudio();
  const now=performance.now()-startPerf;lastElapsed=now;
  if(session){
   if(session.tick(now)>0){failRun(session.last_delta(),false);return}
@@ -483,7 +527,7 @@ $("#soundToggle").addEventListener("click",()=>{
  btn.setAttribute("aria-pressed",String(sound));
  btn.setAttribute("aria-label",sound?"Turn sound off":"Turn sound on");
  if(!sound)stopSong();
- else if(playing&&!paused)playSong(Math.max(0,(performance.now()-startPerf)/1000));
+ else if(playing&&!paused)playAligned();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && playing && !paused) pause();
