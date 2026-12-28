@@ -1,27 +1,147 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-  <meta name="theme-color" content="#080b10"><title>PULSES — Your timing. Your limit.</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#E9EAE4">
+  <title>PULSES — Find your frequency.</title>
+  <link rel="preload" href="fonts/space-grotesk-300_700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main id="app">
-    <header class="topbar"><a class="brand" href="#" aria-label="PULSES home">PULSES<span>.</span></a><div class="top-meta">PRECISION / RHYTHM</div><button id="soundToggle" class="icon-btn" aria-label="Toggle sound">♫</button></header>
-    <section id="home" class="screen active">
-      <div class="hero"><p class="eyebrow">A TEST OF TIMING</p><h1>YOUR SOUND.<br><em>YOUR RULES.</em></h1><p class="sub">Find your frequency. Feel every moment.<br>Your music. Your mood. Your world.</p><button id="discover" class="primary">ENTER THE SIGNAL <span>↗</span></button></div>
-      <div class="home-bottom"><div class="stat"><b>05</b><span>MAIN LEVELS</span></div><div class="stat"><b>240</b><span>HZ PRECISION</span></div><div class="stat"><b id="homeProgress">01/05</b><span>YOUR PROGRESS</span></div></div>
-    </section>
-    <section id="levels" class="screen"><div class="section-head"><p class="eyebrow">THE CAMPAIGN</p><h2>Choose your <em>frequency.</em></h2><p>Clear each level to unlock the next.</p></div><div id="levelList" class="level-list"></div><button class="text-btn back-home">← BACK</button></section>
-    <section id="game" class="screen"><div class="game-head"><button id="exitGame" class="text-btn">← LEVELS</button><div><p id="levelEyebrow" class="eyebrow">LEVEL 01</p><h2 id="levelTitle">FIRST CONTACT</h2></div><button id="pauseBtn" class="icon-btn">Ⅱ</button></div>
-      <div class="hud"><div><span>SCORE</span><b id="score">000000</b></div><div><span>COMBO</span><b id="combo">0×</b></div><div><span>ACCURACY</span><b id="accuracy">100%</b></div></div>
-      <div class="arena-wrap"><canvas id="arena"></canvas><div id="judgment" class="judgment">READY</div><div class="hit-guide"><i></i><span>HIT ON THE BEAT</span></div></div>
-      <div class="timing-legend"><span><i class="white"></i>±25 ms</span><span><i class="yellow"></i>60 Hz</span><span><i class="orange"></i>120 Hz</span><span><i class="red"></i>240 Hz</span></div>
-      <button id="hitBtn" class="hit-button">TAP</button><p class="hint">TAP / SPACE / ENTER</p>
-    </section>
-    <section id="pause" class="overlay-screen"><div class="modal"><p class="eyebrow">SIGNAL PAUSED</p><h2>Take a <em>breath.</em></h2><button id="resumeBtn" class="primary">RESUME</button><button id="restartBtn" class="secondary">RESTART LEVEL</button><button id="pauseExit" class="text-btn">EXIT TO LEVELS</button></div></section>
-    <section id="result" class="overlay-screen"><div class="modal"><p id="resultEyebrow" class="eyebrow">LEVEL COMPLETE</p><h2 id="resultTitle">SIGNAL <em>STABLE.</em></h2><div class="result-score" id="resultScore">0</div><div class="result-stats"><span>ACCURACY <b id="resultAccuracy">0%</b></span><span>MAX COMBO <b id="resultCombo">0×</b></span></div><p id="resultMessage" class="sub"></p><button id="nextBtn" class="primary">CONTINUE <span>↗</span></button><button id="retryBtn" class="secondary">RETRY</button><button id="resultLevels" class="text-btn">LEVEL SELECT</button></div></section>
-    <footer><span>© PULSES</span><span>LISTEN CLOSELY.</span></footer>
-  </main>
-  <script type="module" src="app.js"></script>
-</body></html>
+<main id="app">
+  <section id="home" class="screen active">
+    <header class="bar">
+      <span class="brand">pulses<span>.</span></span>
+      <div class="bar-actions">
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+        </button>
+        <button id="soundToggle" class="icon-btn" type="button" aria-label="Turn sound off" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z"/><path class="wave" d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/><path class="mute" d="m15.5 9 5 6m0-6-5 6"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="home-body">
+      <div class="home-copy">
+        <h1>Find your<br>frequency<span class="dot">.</span></h1>
+        <p class="lede">A rhythm game about being exactly on time.</p>
+        <button id="discover" class="cta" type="button">Play <span aria-hidden="true">→</span></button>
+      </div>
+      <div class="home-art" aria-hidden="true">
+        <div class="pulse">
+          <i></i><i></i><i></i><i></i>
+          <b></b>
+        </div>
+      </div>
+    </div>
+    <footer class="home-foot">
+      <span>Five levels</span>
+      <span id="homeProgress">1 of 5 unlocked</span>
+    </footer>
+  </section>
+
+  <section id="levels" class="screen">
+    <header class="bar">
+      <button class="text-btn back-home" type="button"><span aria-hidden="true">←</span> Back</button>
+      <span class="brand">pulses<span>.</span></span>
+    </header>
+    <div class="levels-body">
+      <div class="levels-intro">
+        <h2>Choose a<br>level<span class="dot">.</span></h2>
+        <p>Clear every pulse to unlock the next frequency.</p>
+      </div>
+      <div id="levelList" class="level-list"></div>
+    </div>
+  </section>
+
+  <section id="game" class="screen game">
+    <canvas id="arena" aria-label="Rhythm arena. Tap anywhere on the beat."></canvas>
+    <div class="track" aria-hidden="true"><i id="trackFill"></i></div>
+    <header class="game-top">
+      <button id="exitGame" class="ghost-btn" type="button" aria-label="Back to levels">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg>
+      </button>
+      <div class="game-title"><span id="levelEyebrow">Level 01</span><b id="levelTitle">First Contact</b></div>
+      <span id="progressPct" class="progress-pct" aria-label="Song progress">0%</span>
+      <button id="pauseBtn" class="ghost-btn" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>
+      </button>
+    </header>
+    <div id="judgment" class="judgment" aria-live="polite">ready</div>
+    <p id="hitHint" class="hint">tap inside the window · one miss ends the run</p>
+    <div class="game-bottom">
+      <div class="hud-score"><span>score</span><b id="score">000000</b></div>
+      <div class="timing-legend" aria-label="Real timing windows. White ring: 25 milliseconds early and 25 milliseconds late. Yellow ring: 60 hertz, 16.67 milliseconds total, 8.33 early, 8.33 late. Orange ring: 120 hertz, 8.33 milliseconds total, 4.17 early, 4.17 late. Red ring: 240 hertz, 4.17 milliseconds total, 2.08 early, 2.08 late.">
+        <span><i class="white"></i>±25 ms</span><span><i class="yellow"></i>60 Hz 16.67 ms</span><span><i class="orange"></i>120 Hz 8.33 ms</span><span><i class="red"></i>240 Hz 4.17 ms</span>
+      </div>
+      <div class="hud-side">
+        <div><span>pulses</span><b id="hits">0/0</b></div>
+        <div><span>next ±</span><b id="nextWindow">—</b></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="splash" class="overlay-screen splash" role="status" aria-live="polite" aria-label="Preparing song">
+    <div class="splash-card">
+      <button id="splashCancel" class="splash-cancel" type="button">Cancel</button>
+      <p id="splashEyebrow" class="splash-eyebrow">Level 01</p>
+      <h2 id="splashTitle">First Contact</h2>
+      <p id="splashMeta" class="splash-meta">96 bpm · 0:55 · 80 pulses</p>
+      <div class="rundown">
+        <div class="rd-row"><span>song file</span><b id="rdFile">song-01.wav</b></div>
+        <div class="rd-row"><span>source</span><b id="rdSource">device cache</b></div>
+        <div class="rd-row"><span>size</span><b id="rdSize">—</b></div>
+      </div>
+      <div class="splash-track" aria-hidden="true"><i id="splashFill"></i></div>
+      <div class="splash-foot"><span id="splashStatus">Checking cache…</span><b id="splashPct">0%</b></div>
+    </div>
+  </section>
+
+  <section id="pause" class="overlay-screen" role="dialog" aria-modal="true" aria-label="Paused">
+    <div class="modal modal-narrow">
+      <h2>Take a <em>breath.</em></h2>
+      <div class="modal-actions">
+        <button id="resumeBtn" class="cta" type="button">Resume</button>
+        <button id="restartBtn" class="secondary" type="button">Restart</button>
+      </div>
+      <button id="pauseExit" class="text-btn" type="button">Exit to levels</button>
+    </div>
+  </section>
+
+  <section id="settings" class="overlay-screen" role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="modal modal-narrow">
+      <h2>How it <em>plays.</em></h2>
+      <div class="setting-row">
+        <div class="setting-copy"><b>Auto retry</b><span>Restart the level from the start after a miss.</span></div>
+        <button id="autoRetryToggle" class="switch" type="button" role="switch" aria-checked="false" aria-label="Auto retry"><i></i></button>
+      </div>
+      <div class="modal-actions">
+        <button id="closeSettings" class="cta" type="button">Done</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="result" class="overlay-screen" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+    <div class="modal">
+      <p id="resultEyebrow" class="kicker">Level cleared</p>
+      <h2 id="resultTitle">Signal <em>stable.</em></h2>
+      <div class="result-row">
+        <div class="result-score" id="resultScore">0</div>
+        <div class="result-stats">
+          <div><span>pulses</span><b id="resultPulses">0/0</b></div>
+          <div><span>reached</span><b id="resultReached">0%</b></div>
+        </div>
+      </div>
+      <p id="resultMessage" class="sub"></p>
+      <div class="modal-actions">
+        <button id="nextBtn" class="cta" type="button">Continue <span aria-hidden="true">→</span></button>
+        <button id="retryBtn" class="secondary" type="button">Retry</button>
+        <button id="resultLevels" class="text-btn" type="button">Levels</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

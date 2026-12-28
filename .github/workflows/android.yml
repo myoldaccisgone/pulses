@@ -51,7 +51,7 @@ jobs:
         run: npm run build:wasm
       - name: Initialize Tauri Android project
         run: npx tauri android init --ci --skip-targets-install
-      - name: Force portrait orientation
+      - name: Force landscape orientation
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
@@ -63,11 +63,11 @@ jobs:
           activity = root.find(".//activity")
           if activity is None:
               raise SystemExit("Android activity element not found")
-          activity.set(ns + "screenOrientation", "portrait")
+          activity.set(ns + "screenOrientation", "sensorLandscape")
           tree.write(p, encoding="utf-8", xml_declaration=True)
           # Validate the serialized manifest and namespace before Gradle consumes it.
           serialized = open(p, encoding="utf-8").read()
-          if "xmlns:android=" not in serialized or "android:screenOrientation=\"portrait\"" not in serialized:
+          if "xmlns:android=" not in serialized or "android:screenOrientation=\"sensorLandscape\"" not in serialized:
               raise SystemExit("Android manifest namespace/orientation serialization failed")
           ET.parse(p)
           PY
