@@ -105,8 +105,8 @@ const levels = [
 
 const SPLASH_MS = 1400;
 const RING_TRAVEL_MS = 1800;
-const TARGET_RADIUS_RATIO = 0.12;
-const MAX_RADIUS_RATIO = 0.38;
+const TARGET_RADIUS_RATIO = 0.14;
+const MAX_RADIUS_RATIO = 0.42;
 const HIT_GLOW_MS = 190;
 const SONG_VERSION = 2;
 const CHART_TIER_IDS = Object.freeze({ W: HZ5, C: HZ15, V: HZ30, G: HZ45, Y: HZ60 });
@@ -775,6 +775,7 @@ function drawHitGlow(now) {
   const life = 1 - clamp(age / HIT_GLOW_MS, 0, 1);
   const radius = Math.min(w, h) * TARGET_RADIUS_RATIO;
   ctx.save();
+  if ("filter" in ctx) ctx.filter = "blur(8px)";
   ctx.strokeStyle = tier.color;
   ctx.globalAlpha = 0.34 * life;
   ctx.lineWidth = 24;
@@ -791,20 +792,11 @@ function drawHitGlow(now) {
 
 function drawTarget(ctx, w, h, targetRadius) {
   ctx.save();
-  ctx.strokeStyle = "#C6D0DA";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, targetRadius + 7, 0, Math.PI * 2);
-  ctx.stroke();
   ctx.strokeStyle = "#2563EB";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.arc(w / 2, h / 2, targetRadius, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = "#2563EB";
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, 2.2, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 

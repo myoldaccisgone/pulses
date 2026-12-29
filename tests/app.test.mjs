@@ -455,8 +455,8 @@ test('target ring stays fixed in size and color while notes travel and become ac
   const app = env.app;
   const { chart } = start(env, 0);
   const ops = env.ids.get('arena')._ops;
-  const targetRadius = Math.min(800, 400) * 0.12;
-  const maxRadius = Math.min(800, 400) * 0.38;
+  const targetRadius = Math.min(800, 400) * 0.14;
+  const maxRadius = Math.min(800, 400) * 0.42;
   const targetStroke = () => {
     ops.length = 0;
     env.frame();
@@ -467,15 +467,17 @@ test('target ring stays fixed in size and color while notes travel and become ac
   assert.equal(before.style, '#2563EB');
   assert.equal(before.radius, targetRadius);
   assert.equal(before.lineWidth, 1.5);
-  assert.ok(ops.some(o => o.op === 'stroke' && o.style === '#C6D0DA' && o.lineWidth === 1));
+  assert.equal(ops.filter(o => o.op === 'stroke').length, 1, 'only the blue target ring is drawn at rest');
+  assert.equal(ops.filter(o => o.op === 'stroke' && o.style === '#C6D0DA').length, 0, 'no guide ring around the target');
+  assert.equal(ops.filter(o => o.op === 'fill').length, 0, 'no extra marks inside the target ring');
   // Outer ring at full travel stays within the arena and is not clipped.
   env.advance(chart[0].time - 1800);
   const outer = targetStroke();
   assert.equal(outer.style, before.style);
   assert.equal(outer.radius, targetRadius);
   assert.equal(outer.lineWidth, before.lineWidth);
-  const noteRadii = ops.filter(o => o.op === 'stroke' && o.style !== '#2563EB' && o.style !== '#C6D0DA').map(o => o.radius);
-  assert.ok(noteRadii.some(r => Math.abs(r - maxRadius) < 0.001), 'outer ring should begin at 38% of min dimension');
+  const noteRadii = ops.filter(o => o.op === 'stroke' && o.style !== '#2563EB').map(o => o.radius);
+  assert.ok(noteRadii.some(r => Math.abs(r - maxRadius) < 0.001), 'outer ring should begin at 42% of min dimension');
   assert.ok(noteRadii.every(r => r <= maxRadius && r + 12 < Math.min(800, 400) / 2), 'rings must stay inside the arena');
   // Move to the first note's active window: the note ring overlaps the target.
   env.advance((chart[0].time - app.tierConfig[chart[0].tier].half_window_ms + 5) - (env.now() - env._startClock));
@@ -483,7 +485,7 @@ test('target ring stays fixed in size and color while notes travel and become ac
   assert.equal(active.style, before.style);
   assert.equal(active.radius, before.radius);
   assert.equal(active.lineWidth, before.lineWidth);
-  assert.ok(ops.some(o => o.op === 'stroke' && o.style !== '#2563EB' && o.style !== '#C6D0DA'));
+  assert.ok(ops.some(o => o.op === 'stroke' && o.style !== '#2563EB'));
   // Hit it; the target remains drawn last and unchanged.
   app.inputHit(env.now());
   const afterHit = targetStroke();
@@ -515,13 +517,13 @@ test('accepted-hit glow uses a separate layer and never changes target geometry'
   assert.equal(app.core.status_name(), 'PLAYING');
   const aligned = draw();
   assert.equal(aligned.glow.length, 0, 'being in the active window must not trigger glow');
-  assert.equal(aligned.target.radius, 48);
+  assert.ok(Math.abs(aligned.target.radius - 56) < 1e-9);
   const res = app.inputHit(clock + targetTime);
   assert.equal(res, app.RESULT.HIT);
   assert.equal(app.hitGlowActive(), true);
   const hit = draw();
   assert.equal(hit.target.style, '#2563EB');
-  assert.equal(hit.target.radius, 48);
+  assert.ok(Math.abs(hit.target.radius - 56) < 1e-9);
   assert.equal(hit.target.lineWidth, 1.5);
   assert.ok(hit.glow.length >= 1, 'accepted hit should draw glow');
   assert.ok(hit.glow.every(o => o.style === app.tierConfig[0].color));
@@ -531,7 +533,7 @@ test('accepted-hit glow uses a separate layer and never changes target geometry'
   const faded = draw();
   assert.equal(faded.glow.length, 0, 'glow fades after its short lifetime');
   assert.equal(faded.target.style, '#2563EB');
-  assert.equal(faded.target.radius, 48);
+  assert.ok(Math.abs(faded.target.radius - 56) < 1e-9);
 });
 
 test('COOL MIST game HUD, feedback placement, and safe-area presentation', async () => {
@@ -549,6 +551,10 @@ test('COOL MIST game HUD, feedback placement, and safe-area presentation', async
   assert.match(css, /var\(--surface\)/);
   assert.match(css, /\.hud-progress\s*\{[^}]*background:/);
   assert.match(css, /\.tier-readout\s*\{[^}]*border:/);
+  assert.match(html, /class="run-percent"/);
+  assert.equal((html.match(/id="completionValue"/g) || []).length, 1, 'percentage readout lives once on the right');
+  assert.match(css, /\.run-percent\s*\{[^}]*right:\s*var\(--pad-r\)/);
+  assert.match(css, /\.run-percent\s*\{[^}]*top:\s*50%/);
 });
 
 test('pre-rendered song loads once and starts, pauses, resumes, and stops with the game clock', async () => {

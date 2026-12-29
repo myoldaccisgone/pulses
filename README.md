@@ -21,7 +21,7 @@ PULSES is a fixed-landscape rhythm precision game. The frontend is plain HTML/CS
 | 04 — Redline | 144 | 56 | White + Cyan + Violet + Green 45 Hz | High precision |
 | 05 — The Limit | 166 | 64 | All five campaign tiers through Yellow 60 Hz | Final timing test |
 
-Campaign charts run about 50s, 55s, 43s, 36s, and 30s. The target is static, rings travel on a readable zoomed-out arena, and a separate upper visual layer shows only accepted-hit glow without moving or recolouring the target. The interface uses the cool-mist palette with safe-area-aware HUD and feedback placement.
+Campaign charts run about 50s, 55s, 43s, 36s, and 30s. The target is a single static blue ring, rings travel on a readable zoomed arena, and a separate lower visual layer shows only soft accepted-hit bloom without adding another target ring or moving/recolouring the target. A large completion percentage sits on the right side of the gameplay screen. The interface uses the cool-mist palette with safe-area-aware HUD and feedback placement.
 
 ## Timing tiers
 

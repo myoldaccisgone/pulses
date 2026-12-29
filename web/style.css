@@ -254,6 +254,13 @@ h1, h2, h3, p { margin-top: 0; }
 .feedback strong { font-size: clamp(12px, 1.9vh, 16px); font-weight: 800; letter-spacing: .1em; color: var(--text-primary); }
 .feedback span { font: 600 clamp(10px, 1.55vh, 13px) var(--mono); color: var(--text-secondary); }
 
+.run-percent { position: absolute; right: var(--pad-r); top: 50%; z-index: 3; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; user-select: none; text-align: right; }
+.run-percent-label { font: 700 8.5px var(--mono); letter-spacing: .18em; color: var(--text-secondary); }
+.run-percent-value { display: flex; align-items: baseline; gap: 2px; line-height: .85; font-variant-numeric: tabular-nums; }
+.run-percent-value strong { font-size: clamp(38px, 10.5vh, 68px); font-weight: 800; letter-spacing: -.06em; color: var(--text-primary); }
+.run-percent-value span { font: 700 clamp(15px, 3.1vh, 22px) var(--mono); color: var(--accent); }
+.run-percent-rule { width: 100%; height: 3px; border-radius: 999px; background: linear-gradient(90deg, rgba(37, 99, 235, 0), var(--accent)); opacity: .72; }
+
 /* Results */
 #resultScreen { align-items: center; justify-content: center; background: var(--background); }
 .result-panel {

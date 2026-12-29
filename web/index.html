@@ -112,7 +112,7 @@
         <strong class="hud-name" id="gameLevelName">FIRST CONTACT</strong>
       </div>
       <div class="hud-progress">
-        <div class="hud-progress-head"><span>PROGRESS</span><strong><span id="completionValue">0</span>%</strong></div>
+        <div class="hud-progress-head"><span>PROGRESS</span><span>ELAPSED</span></div>
         <div class="progress-track" aria-hidden="true"><div id="progressFill" class="progress-fill"></div></div>
       </div>
       <div class="hud-actions">
@@ -125,6 +125,11 @@
     <div class="feedback" id="feedback" aria-live="polite">
       <strong id="feedbackLabel">ON TIME</strong><span id="feedbackOffset">0.0 ms</span>
     </div>
+    <aside class="run-percent" aria-label="Completion percentage">
+      <span class="run-percent-label">COMPLETE</span>
+      <div class="run-percent-value"><strong id="completionValue">0</strong><span>%</span></div>
+      <div class="run-percent-rule" aria-hidden="true"></div>
+    </aside>
   </section>
 
   <section class="screen" id="resultScreen">
