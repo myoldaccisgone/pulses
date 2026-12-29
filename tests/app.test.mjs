@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createHarness } from './helpers/harness.mjs';
 
 async function fresh(pre, options = {}) {
@@ -23,6 +24,24 @@ function failMiss(env, clock, chart, i = 0) {
   const target = chart[i].time + env.app.tierConfig[chart[i].tier].half_window_ms + 10;
   const elapsed = env.now() - clock;
   if (target > elapsed) env.advance(target - elapsed);
+}
+function songDuration(env, index = 0) {
+  const chart = env.app.makeChart(env.app.levels[index]);
+  const last = chart[chart.length - 1];
+  return last.time + env.app.tierConfig[last.tier].half_window_ms + 1200;
+}
+function completionText(env) {
+  return `${Math.floor(env.app.core.completion_percentage())}%`;
+}
+function advanceTo(env, elapsed) {
+  const delta = elapsed - (env.now() - env._startClock);
+  if (delta > 0) env.advance(delta);
+}
+function finishSong(env, clock, index = 0) {
+  const target = songDuration(env, index) + 5;
+  const delta = target - (env.now() - clock);
+  if (delta > 0) env.advance(delta);
+  env.app.checkMiss();
 }
 
 test('campaign charts and canonical gameplay flows', async () => {
@@ -53,7 +72,8 @@ test('campaign charts and canonical gameplay flows', async () => {
   assert.equal(env2.ids.get('resultTitle').textContent, 'MISSED');
   assert.equal(env2.ids.get('resultTiming').textContent, '—');
   assert.equal(env2.ids.get('resultNotes').textContent, '0 / 28');
-  assert.equal(env2.ids.get('resultCompletion').textContent, '0%');
+  assert.equal(env2.ids.get('resultCompletion').textContent, completionText(env2));
+  assert.ok(env2.app.core.completion_percentage() > 0);
   assert.equal(env2.ids.get('nextButton').hidden, true);
   assert.equal(env2.ids.get('retryButton').textContent, 'RESTART');
   console.log('A boundary/miss passed');
@@ -75,7 +95,8 @@ test('campaign charts and canonical gameplay flows', async () => {
     assert.equal(ids.get('gameScreen').classList.contains('active'), false);
     assert.equal(ids.get('resultTitle').textContent, mode === 'early' ? 'TOO EARLY' : 'TOO LATE');
     assert.equal(ids.get('resultNotes').textContent, '0 / 28');
-    assert.equal(ids.get('resultCompletion').textContent, '0%');
+    assert.equal(ids.get('resultCompletion').textContent, completionText(env));
+    assert.ok(app.core.completion_percentage() > 0);
     if (mode === 'early') assert.equal(ids.get('resultTiming').textContent, '-110.0 ms');
     else assert.equal(ids.get('resultTiming').textContent, '+101.0 ms');
     assert.equal(ids.get('nextButton').hidden, true);
@@ -94,25 +115,31 @@ test('campaign charts and canonical gameplay flows', async () => {
     assert.equal(hitAt(env, clock, chart, i), app.RESULT.HIT);
   }
   assert.equal(app.core.hits(), 5);
-  assert.equal(ids.get('completionValue').textContent, '17');
-  assert.ok(Math.abs(parseFloat(ids.get('progressFill').style.transform.slice(7)) - 0.17) < 1e-9);
-  // wait a bit while next note not failed -> progress stationary
+  const progressBefore = app.core.completion_percentage();
+  const displayBefore = ids.get('completionValue').textContent;
+  assert.equal(displayBefore, String(Math.floor(progressBefore)));
+  assert.ok(Math.abs(parseFloat(ids.get('progressFill').style.transform.slice(7)) - progressBefore / 100) < 0.01);
+  // progress keeps moving over time even without a hit
   env.advance(100);
+  app.checkMiss();
   assert.equal(app.core.hits(), 5);
-  assert.equal(ids.get('completionValue').textContent, '17');
-  // early tap fails
+  assert.ok(app.core.completion_percentage() > progressBefore);
+  assert.ok(Number(ids.get('completionValue').textContent) >= Number(displayBefore));
+  // early tap fails; failure screen shows continuous progress at that moment
   const i = 5;
   const half = app.tierConfig[chart[i].tier].half_window_ms;
   const elapsed = env.now() - clock;
   const earlyTime = chart[i].time - half - 25;
   if (earlyTime > elapsed) env.advance(earlyTime - elapsed);
   assert.equal(app.inputHit(clock + earlyTime), app.RESULT.TOO_EARLY);
+  const failedProgress = app.core.completion_percentage();
   assert.equal(ids.get('resultTitle').textContent, 'TOO EARLY');
-  assert.equal(ids.get('resultCompletion').textContent, '17%');
+  assert.equal(ids.get('resultCompletion').textContent, `${Math.floor(failedProgress)}%`);
+  assert.ok(failedProgress > progressBefore);
   assert.equal(ids.get('resultNotes').textContent, '5 / 28');
   assert.equal(app.core.hits(), 5);
   assert.ok(ids.get('resultTiming').textContent.startsWith('-125.'));
-  console.log('C partial progress passed');
+  console.log('C continuous partial progress passed');
 }
 
 // D. pause / background freeze / resume time shift
@@ -125,9 +152,11 @@ test('campaign charts and canonical gameplay flows', async () => {
   assert.equal(app.GAME_STATE.PAUSED, app.GAME_STATE.PAUSED);
   assert.equal(ids.get('gameMenu').classList.contains('open'), true);
   assert.equal(app.core.status_name(), 'PAUSED');
+  const pausedProgress = app.core.completion_percentage();
   env.advance(10000);
   assert.equal(app.core.status_name(), 'PAUSED');
   assert.equal(app.core.hits(), 3);
+  assert.equal(app.core.completion_percentage(), pausedProgress);
   assert.equal(ids.get('resultScreen').classList.contains('active'), false);
   const pausedElapsed = chart[2].time + 10;
   app.resumeGame();
@@ -168,7 +197,13 @@ test('campaign charts and canonical gameplay flows', async () => {
   for (let i = 0; i < chart.length; i++) {
     assert.equal(hitAt(env, clock, chart, i), app.RESULT.HIT);
   }
+  // all notes hit, but progress is continuous and waits for the song to finish
+  assert.equal(app.core.status_name(), 'PLAYING');
+  assert.ok(app.core.completion_percentage() < 100);
+  assert.equal(ids.get('resultScreen').classList.contains('active'), false);
+  finishSong(env, clock);
   assert.equal(app.core.status_name(), 'COMPLETED');
+  assert.equal(app.core.completion_percentage(), 100);
   assert.equal(ids.get('resultScreen').classList.contains('active'), true);
   assert.equal(ids.get('resultKicker').textContent, 'STAGE CLEARED');
   assert.equal(ids.get('resultTitle').textContent, 'CLEARED');
@@ -207,30 +242,14 @@ test('campaign charts and canonical gameplay flows', async () => {
   const env2 = await fresh(); const app2 = env2.app;
   const s2 = start(env2, 0);
   for (let i = 0; i < s2.chart.length; i++) assert.equal(hitAt(env2, s2.clock, s2.chart, i), app2.RESULT.HIT);
+  assert.equal(app2.core.status_name(), 'PLAYING');
+  finishSong(env2, s2.clock);
   assert.equal(app2.core.status_name(), 'COMPLETED');
   env2.ids.get('retryButton').click();
   assert.equal(app2.core.status_name(), 'PLAYING');
   assert.equal(app2.core.hits(), 0);
   assert.equal(env2.ids.get('completionValue').textContent, '0');
   console.log('E completion/unlock passed');
-}
-
-// F. calibration effect
-{
-  const env = await fresh(); const app = env.app; const ids = env.ids;
-  app.setCalibration(25);
-  assert.equal(env.storage.get('pulses-calibration'), '25');
-  assert.equal(ids.get('offsetSummary').textContent, '+25.0 ms');
-  const { clock, chart } = start(env, 0);
-  const half = app.tierConfig[0].half_window_ms;
-  assert.equal(hitAt(env, clock, chart, 0, 25), app.RESULT.HIT);
-  assert.equal(app.core.last_offset_ms(), 0);
-  assert.equal(ids.get('feedbackLabel').textContent, 'ON TIME');
-  assert.equal(ids.get('feedbackOffset').textContent, '0.0 ms');
-  assert.equal(hitAt(env, clock, chart, 1, 25 + half), app.RESULT.HIT);
-  assert.ok(Math.abs(app.core.last_offset_ms() - half) < 1e-6);
-  assert.equal(hitAt(env, clock, chart, 2, 25 + half + 1), app.RESULT.TOO_LATE);
-  console.log('F calibration passed');
 }
 
 // G. auto retry
@@ -269,10 +288,12 @@ test('campaign charts and canonical gameplay flows', async () => {
   const env = await fresh((ls) => {
     ls.setItem('pulses-bests', JSON.stringify({ 1: 99 }));
     ls.setItem('pulses-unlocked', '5');
+    ls.setItem('pulses-calibration', '25');
     ls.setItem('pulses-progress-v2', '{broken');
   });
   assert.equal(env.storage.get('pulses-bests'), undefined);
   assert.equal(env.storage.get('pulses-unlocked'), undefined);
+  assert.equal(env.storage.get('pulses-calibration'), undefined);
   assert.equal(env.ids.get('campaignProgress').textContent, '0 / 5 CLEARED');
   assert.equal(env.ids.get('playButton').textContent, 'PLAY STAGE 01');
   const env2 = await fresh((ls) => {
@@ -333,6 +354,45 @@ test('campaign chart definitions, tiers, and no-legacy-scoring markup', async ()
   const html = fs.readFileSync('web/index.html', 'utf8');
   assert.match(html, /orientation-gate/);
   assert.match(html, /LANDSCAPE|ROTATE/i);
+  assert.doesNotMatch(html, /calibrationModal|openCalibration|offsetSummary|INPUT OFFSET/i);
+  const appSource = fs.readFileSync('web/app.js', 'utf8');
+  assert.doesNotMatch(appSource, /calibrationModal|openCalibration|closeCalibration|setCalibration|calibrationTap|calibrationMs|calibValue/i);
+});
+
+test('pre-rendered song assets are valid WAVs matching each chart duration', async () => {
+  const env = await fresh();
+  const app = env.app;
+  const hashes = new Set();
+  for (let i = 0; i < app.levels.length; i++) {
+    const file = `web/audio/stage-${i + 1}.wav`;
+    const bytes = fs.readFileSync(file);
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(bytes.toString('ascii', 8, 12), 'WAVE');
+    let offset = 12;
+    let sampleRate = 0, channels = 0, bits = 0, dataSize = 0;
+    while (offset + 8 <= bytes.length) {
+      const id = bytes.toString('ascii', offset, offset + 4);
+      const size = bytes.readUInt32LE(offset + 4);
+      if (id === 'fmt ') {
+        channels = bytes.readUInt16LE(offset + 10);
+        sampleRate = bytes.readUInt32LE(offset + 12);
+        bits = bytes.readUInt16LE(offset + 22);
+      } else if (id === 'data') {
+        dataSize = size;
+        const left = bytes.subarray(offset + 8, offset + 8 + Math.min(size, 8192));
+        assert.ok(left.some(b => b !== 0), 'song should contain audio');
+        break;
+      }
+      offset += 8 + size + (size % 2);
+    }
+    assert.equal(channels, 1);
+    assert.equal(sampleRate, 44100);
+    assert.equal(bits, 16);
+    const durationMs = dataSize / (sampleRate * channels * (bits / 8)) * 1000;
+    assert.ok(Math.abs(durationMs - songDuration(env, i)) <= 1, `${file} duration ${durationMs} vs chart ${songDuration(env, i)}`);
+    hashes.add(createHash('sha256').update(bytes).digest('hex'));
+  }
+  assert.equal(hashes.size, app.levels.length);
 });
 
 test('audio voices and music timer stop immediately on failure, completion, and pause', async () => {
@@ -367,11 +427,90 @@ test('audio voices and music timer stop immediately on failure, completion, and 
   const app2 = env2.app;
   const s2 = start(env2, 0);
   for (let i = 0; i < s2.chart.length; i++) assert.equal(hitAt(env2, s2.clock, s2.chart, i), app2.RESULT.HIT);
+  assert.equal(app2.core.status_name(), 'PLAYING');
+  finishSong(env2, s2.clock);
   assert.equal(app2.core.status_name(), 'COMPLETED');
   assert.equal(env2.audio.contexts[0].state, 'suspended');
   assert.equal([...env2.timers.values()].some(t => t.interval === 40), false);
   assert.ok(env2.audio.oscillators.every(o => o.stopCalls >= 1));
   assert.ok(env2.audio.gains.slice(1).every(g => g.disconnected === true));
+});
+
+test('target ring stays fixed in size and color while notes travel and become active', async () => {
+  const env = await fresh();
+  const app = env.app;
+  const { chart } = start(env, 0);
+  const ops = env.ids.get('arena')._ops;
+  const targetRadius = Math.min(800, 400) * 0.285;
+  const targetStroke = () => {
+    ops.length = 0;
+    env.frame();
+    const strokes = ops.filter(o => o.op === 'stroke');
+    return strokes[strokes.length - 1];
+  };
+  const before = targetStroke();
+  assert.equal(before.style, '#2563EB');
+  assert.equal(before.radius, targetRadius);
+  assert.equal(before.lineWidth, 1.5);
+  // Move to the first note's active window: the note ring overlaps the target.
+  env.advance(chart[0].time - app.tierConfig[chart[0].tier].half_window_ms + 5);
+  const active = targetStroke();
+  assert.equal(active.style, before.style);
+  assert.equal(active.radius, before.radius);
+  assert.equal(active.lineWidth, before.lineWidth);
+  assert.ok(ops.some(o => o.op === 'stroke' && o.style !== '#2563EB' && o.style !== '#E8E5DE'));
+  // Hit it; the target remains drawn last and unchanged.
+  app.inputHit(env.now());
+  const afterHit = targetStroke();
+  assert.equal(afterHit.style, before.style);
+  assert.equal(afterHit.radius, before.radius);
+  assert.equal(afterHit.lineWidth, before.lineWidth);
+});
+
+test('pre-rendered song loads once and starts, pauses, resumes, and stops with the game clock', async () => {
+  const previousFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (url, ...rest) => {
+    if (!String(url).includes('/audio/')) return previousFetch(url, ...rest);
+    fetched.push(String(url));
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(32) };
+  };
+  try {
+    const env = await fresh(null, { audio: true, songAudio: true });
+    const app = env.app;
+    const ids = env.ids;
+    env.advance(950);
+    ids.get('playButton').click();
+    await new Promise(r => setTimeout(r, 0));
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    assert.equal(fetched.length, 1);
+    assert.match(fetched[0], /audio\/stage-1\.wav$/);
+    assert.equal(env.audio.decodes.length, 1);
+    assert.equal(env.audio.sources.length, 0);
+    env.advance(1400);
+    assert.equal(app.core.status_name(), 'PLAYING');
+    assert.equal(env.audio.sources.length, 1);
+    assert.equal(env.audio.sources[0].started, true);
+    assert.ok(Math.abs(env.audio.sources[0].startArgs[1]) < 0.01);
+    assert.equal([...env.timers.values()].some(t => t.interval === 40), false);
+    // Pause stops the source; resume starts from the paused game offset.
+    env.advance(500);
+    app.pauseGame();
+    assert.equal(env.audio.sources[0].stopCalls, 1);
+    env.advance(2000);
+    app.resumeGame();
+    assert.equal(env.audio.sources.length, 2);
+    assert.equal(env.audio.sources[1].started, true);
+    assert.ok(Math.abs(env.audio.sources[1].startArgs[1] - 0.5) < 0.03);
+    // Failure stops playback, and no live synth timer was started.
+    assert.equal(app.inputHit(env.now()), app.RESULT.TOO_EARLY);
+    assert.equal(app.core.status_name(), 'FAILED');
+    assert.equal(env.audio.sources[1].stopCalls, 1);
+    assert.equal([...env.timers.values()].some(t => t.interval === 40), false);
+    assert.equal(fetched.length, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
 test('gameplay input uses original event timeStamp and ignores buttons/duplicate legacy events', async () => {
@@ -407,7 +546,7 @@ test('gameplay input uses original event timeStamp and ignores buttons/duplicate
   env.fireDoc('keydown', { key: ' ', repeat: false, timeStamp: clock + chart[1].time, preventDefault() { keyPrevented = true; } });
   assert.equal(keyPrevented, true);
   assert.equal(app.core.hits(), 2);
-  assert.equal(ids.get('completionValue').textContent, '7');
+  assert.equal(ids.get('completionValue').textContent, String(Math.floor(app.core.completion_percentage())));
   // Early keyboard hit fails immediately with signed timing.
   const i = 2;
   const targetEarly = chart[i].time - half - 2;
@@ -415,12 +554,12 @@ test('gameplay input uses original event timeStamp and ignores buttons/duplicate
   env.fireDoc('keydown', { key: 'Enter', repeat: false, timeStamp: clock + targetEarly, preventDefault() {} });
   assert.equal(app.core.status_name(), 'FAILED');
   assert.equal(ids.get('resultTitle').textContent, 'TOO EARLY');
-  assert.equal(ids.get('resultCompletion').textContent, '7%');
+  assert.equal(ids.get('resultCompletion').textContent, completionText(env));
   assert.equal(ids.get('resultNotes').textContent, '2 / 28');
   assert.equal(ids.get('resultTiming').textContent, '-102.0 ms');
 });
 
-test('settings screen wires toggles, retry delay, calibration modal, and persistence', async () => {
+test('settings screen wires toggles, retry delay, and persistence', async () => {
   const env = await fresh(); const app = env.app; const ids = env.ids;
   env.advance(950);
   ids.get('settingsButton').click();
@@ -440,23 +579,6 @@ test('settings screen wires toggles, retry delay, calibration modal, and persist
   assert.equal(app.settings.sound, false);
   assert.equal(JSON.parse(env.storage.get('pulses-settings')).autoRetry, true);
   assert.equal(JSON.parse(env.storage.get('pulses-settings')).sound, false);
-  // calibration modal
-  ids.get('openCalibrationButton').click();
-  assert.equal(ids.get('calibrationModal').classList.contains('open'), true);
-  ids.get('calibPlus').click();
-  assert.equal(env.storage.get('pulses-calibration'), '5');
-  assert.equal(ids.get('calibValue').textContent, '5 ms');
-  ids.get('calibMinus').click();
-  assert.equal(env.storage.get('pulses-calibration'), '0');
-  ids.get('calibRange').value = '30';
-  ids.get('calibRange').dispatch('input');
-  assert.equal(ids.get('calibValue').textContent, '30 ms');
-  assert.equal(ids.get('offsetSummary').textContent, '+30.0 ms');
-  ids.get('calibReset').click();
-  assert.equal(ids.get('calibValue').textContent, '0 ms');
-  ids.get('closeCalibration').click();
-  assert.equal(ids.get('calibrationModal').classList.contains('open'), false);
-  ids.get('calibTapButton').dispatch('click', { detail: 0 });
   // back to menu
   ids.get('settingsBack').click();
   assert.equal(ids.get('mainScreen').classList.contains('active'), true);

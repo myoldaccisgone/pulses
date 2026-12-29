@@ -16,10 +16,9 @@ const EXPECTED = [
 ];
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 
-function single(time, tier, calibration = 0) {
+function single(time, tier) {
   const c = new GameCore();
   c.begin_attempt(1);
-  c.set_calibration_ms(calibration);
   c.add_note(time, tier);
   c.start_attempt(0);
   return c;
@@ -47,7 +46,7 @@ test('boundaries are inclusive for every tier, including non-round note times', 
       let c = single(time, tier);
       assert.equal(c.hit(time), RES.HIT);
       assert.equal(c.last_feedback(), 'ON TIME');
-      assert.equal(c.status(), STATUS.COMPLETED);
+      assert.equal(c.status(), STATUS.PLAYING);
 
       c = single(time, tier);
       assert.equal(c.hit(time - half), RES.HIT);
@@ -90,43 +89,56 @@ test('miss detection starts active at window open and expires only after inclusi
   }
 });
 
-test('progress only advances on accepted hits and never on elapsed time/ticks/rendering', () => {
+test('progress runs continuously with elapsed song time and does not wait for hits', () => {
   const c = new GameCore();
   c.begin_attempt(1);
-  for (let i = 0; i < 28; i++) c.add_note(1000 + i * 500, 0);
+  for (let i = 0; i < 10; i++) c.add_note(1000 + i * 1000, 0);
   c.start_attempt(0);
+  const duration = 10_000 + 100 + 1200;
+  assert.ok(near(c.song_duration_ms(), duration));
+  assert.equal(c.completion_percentage(), 0);
   c.tick(950);
+  assert.ok(near(c.completion_percentage(), 950 / duration * 100));
   c.tick(1000);
   assert.equal(c.note_state(0), 1);
   assert.equal(c.hits(), 0);
-  assert.equal(c.completion_percentage(), 0);
+  const beforeHit = c.completion_percentage();
   assert.equal(c.hit(1000), RES.HIT);
-  assert.ok(near(c.completion_percentage(), 100 / 28));
+  assert.ok(near(c.completion_percentage(), beforeHit));
   c.tick(1400);
   assert.equal(c.hits(), 1);
-  assert.equal(c.hit(1500), RES.HIT);
-  assert.ok(near(c.completion_percentage(), 200 / 28));
-  c.tick(999999);
+  assert.ok(near(c.completion_percentage(), 1400 / duration * 100));
+  assert.equal(c.hit(2000), RES.HIT);
+  assert.ok(near(c.completion_percentage(), 2000 / duration * 100));
+  c.tick(3100);
+  assert.equal(c.status(), STATUS.PLAYING);
+  c.tick(3100.001);
   assert.equal(c.hits(), 2);
   assert.equal(c.status(), STATUS.FAILED);
-  assert.ok(c.completion_percentage() < 100);
+  assert.equal(c.failure_reason(), 'MISSED');
+  assert.ok(near(c.completion_percentage(), 3100.001 / duration * 100));
+  const frozen = c.completion_percentage();
+  c.tick(999999);
+  assert.equal(c.completion_percentage(), frozen);
 });
 
-test('progress reaches 50, 99, and 100 only from hits and completes on final hit', () => {
-  const c = new GameCore();
-  c.begin_attempt(1);
-  for (let i = 0; i < 100; i++) c.add_note(1000 + i * 100, 0);
-  c.start_attempt(0);
-  for (let i = 0; i < 50; i++) c.hit(1000 + i * 100);
-  assert.equal(c.completion_percentage(), 50);
-  for (let i = 50; i < 99; i++) c.hit(1000 + i * 100);
-  assert.equal(c.completion_percentage(), 99);
+test('progress crosses 50, 99, and completes at 100 only when the song time ends', () => {
+  const c = single(10_000, 0);
+  const duration = 10_000 + 100 + 1200;
+  assert.ok(near(c.song_duration_ms(), duration));
+  assert.equal(c.tick(5650), STATUS.PLAYING);
+  assert.ok(near(c.completion_percentage(), 50));
+  assert.equal(c.hit(10_000), RES.HIT);
   assert.equal(c.status(), STATUS.PLAYING);
-  assert.equal(c.hit(1000 + 99 * 100), RES.HIT);
-  assert.equal(c.completion_percentage(), 100);
-  assert.equal(c.status(), STATUS.COMPLETED);
-  assert.equal(c.hit(1000 + 99 * 100), RES.IGNORED);
-  assert.equal(c.hits(), 100);
+  assert.ok(near(c.completion_percentage(), 10_000 / duration * 100));
+  assert.equal(c.tick(11_187), STATUS.PLAYING);
+  assert.ok(near(c.completion_percentage(), 99));
+  assert.equal(c.tick(11_299), STATUS.PLAYING);
+  assert.equal(c.tick(11_300), STATUS.COMPLETED);
+  assert.ok(near(c.completion_percentage(), 100));
+  assert.equal(c.hits(), 1);
+  assert.equal(c.hit(11_300), RES.IGNORED);
+  assert.equal(c.hits(), 1);
 });
 
 test('one miss mid-attempt fails immediately and preserves prior hits', () => {
@@ -136,11 +148,15 @@ test('one miss mid-attempt fails immediately and preserves prior hits', () => {
   c.start_attempt(0);
   for (let i = 0; i < 5; i++) assert.equal(c.hit(1000 + i * 500), RES.HIT);
   const before = c.completion_percentage();
+  assert.ok(before > 0);
   c.tick(1000 + 5 * 500 + 101);
   assert.equal(c.status(), STATUS.FAILED);
   assert.equal(c.failure_reason(), 'MISSED');
   assert.equal(c.hits(), 5);
-  assert.equal(c.completion_percentage(), before);
+  const frozen = c.completion_percentage();
+  assert.ok(frozen > before);
+  c.tick(999999);
+  assert.equal(c.completion_percentage(), frozen);
   assert.equal(c.hit(1000 + 6 * 500), RES.IGNORED);
   assert.equal(c.hits(), 5);
 });
@@ -162,42 +178,25 @@ test('out-of-window taps fail with offset available and no hit counted', () => {
   assert.equal(c.hits(), 0);
 });
 
-test('calibration shifts hit and miss boundaries consistently', () => {
-  const half = 100;
-  for (const cal of [-40, 25]) {
-    const c = single(1000, 0, cal);
-    assert.equal(c.hit(1000 + cal), RES.HIT);
-    assert.equal(c.last_offset_ms(), 0);
-    const c2 = single(1000, 0, cal);
-    assert.equal(c2.hit(1000 + cal - half), RES.HIT);
-    const c3 = single(1000, 0, cal);
-    assert.equal(c3.hit(1000 + cal + half), RES.HIT);
-    const c4 = single(1000, 0, cal);
-    assert.equal(c4.hit(1000 + cal + half + 1), RES.TOO_LATE);
-    const c5 = single(1000, 0, cal);
-    c5.tick(1000 + half + cal);
-    assert.equal(c5.status(), STATUS.PLAYING);
-    c5.tick(1000 + half + cal + 0.01);
-    assert.equal(c5.status(), STATUS.FAILED);
-    assert.equal(c5.failure_reason(), 'MISSED');
-  }
-});
-
-test('pause and resume freeze the active attempt without misses or progress changes', () => {
+test('pause and resume freeze progress and the active attempt', () => {
   const c = new GameCore();
   c.begin_attempt(1);
   for (let i = 0; i < 3; i++) c.add_note(1000 + i * 1000, 0);
   c.start_attempt(0);
+  c.tick(1050);
   c.hit(1000);
+  const pausedProgress = c.completion_percentage();
   c.pause(1200);
   assert.equal(c.status(), STATUS.PAUSED);
   c.tick(999999);
   assert.equal(c.status(), STATUS.PAUSED);
   assert.equal(c.hits(), 1);
+  assert.equal(c.completion_percentage(), pausedProgress);
   c.resume(1200);
   assert.equal(c.status(), STATUS.PLAYING);
   c.tick(1300);
   assert.equal(c.status(), STATUS.PLAYING);
+  assert.ok(c.completion_percentage() > pausedProgress);
   c.hit(2000);
   assert.equal(c.hits(), 2);
 });
@@ -211,7 +210,12 @@ test('note editor rejects invalid data and duplicate completion hits are ignored
   assert.equal(c.start_attempt(0), STATUS.PLAYING);
   assert.equal(c.add_note(2000, 0), -1);
   assert.equal(c.hit(1000), RES.HIT);
-  assert.equal(c.status(), STATUS.COMPLETED);
+  assert.equal(c.status(), STATUS.PLAYING);
   assert.equal(c.hit(1000), RES.IGNORED);
+  assert.equal(c.hits(), 1);
+  c.tick(2100);
+  assert.equal(c.status(), STATUS.PLAYING);
+  assert.equal(c.tick(2300), STATUS.COMPLETED);
+  assert.equal(c.hit(2300), RES.IGNORED);
   assert.equal(c.hits(), 1);
 });

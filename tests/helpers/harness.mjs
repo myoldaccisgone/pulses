@@ -45,9 +45,19 @@ export function createHarness(options = {}) {
     return el;
   }
   const canvas = makeElement('arena', 'canvas');
-  canvas.getContext = () => ({ canvas, ...Object.fromEntries(ctxMethods.map(m => [m, () => {}])) });
+  const canvasOps = [];
+  const ctxObj = { canvas, ops: canvasOps, strokeStyle: '', fillStyle: '', lineWidth: 1 };
+  for (const m of ctxMethods) {
+    ctxObj[m] = function (...args) {
+      if (m === 'stroke') canvasOps.push({ op: 'stroke', style: this.strokeStyle, lineWidth: this.lineWidth, radius: this._lastArcRadius });
+      if (m === 'fill') canvasOps.push({ op: 'fill', style: this.fillStyle });
+      if (m === 'arc') this._lastArcRadius = args[2];
+    };
+  }
+  canvas.getContext = () => ctxObj;
+  canvas._ops = canvasOps;
 
-  const ids = ['bootScreen','mainScreen','levelsScreen','settingsScreen','splashScreen','gameScreen','resultScreen','playButton','levelsButton','settingsButton','campaignProgress','nextStageLabel','menuProgressFill','levelsBack','levelsProgress','levelGrid','settingsBack','autoRetryToggle','retryCooldown','retryCooldownValue','soundToggle','openCalibrationButton','offsetSummary','splashStage','splashName','splashRings','splashSong','splashBpm','splashHint','arena','gameStage','gameLevelName','completionValue','progressFill','tierDot','gameTierLabel','menuButton','feedback','feedbackLabel','feedbackOffset','resultKicker','resultTitle','resultMessage','resultCompletion','resultNotes','resultTiming','autoRetryNote','retryButton','nextButton','resultMenuButton','gameMenu','menuStageName','resumeButton','restartButton','quitButton','calibrationModal','closeCalibration','calibMinus','calibPlus','calibValue','calibRange','calibTestButton','calibTestResult','calibReset','calibTapButton'];
+  const ids = ['bootScreen','mainScreen','levelsScreen','settingsScreen','splashScreen','gameScreen','resultScreen','playButton','levelsButton','settingsButton','campaignProgress','nextStageLabel','menuProgressFill','levelsBack','levelsProgress','levelGrid','settingsBack','autoRetryToggle','retryCooldown','retryCooldownValue','soundToggle','splashStage','splashName','splashRings','splashSong','splashBpm','splashHint','arena','gameStage','gameLevelName','completionValue','progressFill','tierDot','gameTierLabel','menuButton','feedback','feedbackLabel','feedbackOffset','resultKicker','resultTitle','resultMessage','resultCompletion','resultNotes','resultTiming','autoRetryNote','retryButton','nextButton','resultMenuButton','gameMenu','menuStageName','resumeButton','restartButton','quitButton'];
   for (const id of ids) elements.set(id, makeElement(id, id === 'arena' ? 'canvas' : 'div'));
   elements.set('arena', canvas);
   const loaderSpan = makeElement('', 'span');
@@ -70,7 +80,7 @@ export function createHarness(options = {}) {
   };
 
   function addWinListener(type, fn) { if (!winListeners.has(type)) winListeners.set(type, []); winListeners.get(type).push(fn); }
-  const audioStats = { contexts: [], oscillators: [], gains: [], suspends: 0, resumes: 0 };
+  const audioStats = { contexts: [], oscillators: [], gains: [], sources: [], decodes: [], suspends: 0, resumes: 0 };
   class FakeParam {
     constructor() { this.value = 0; }
     setValueAtTime(v) { this.value = v; return this; }
@@ -89,10 +99,18 @@ export function createHarness(options = {}) {
     connect() { return this; }
     disconnect() { this.disconnected = true; }
   }
+  class FakeBufferSource {
+    constructor(ctx) { this.ctx = ctx; this.buffer = null; this.started = false; this.startArgs = null; this.stopCalls = 0; this.disconnected = false; this.onended = null; audioStats.sources.push(this); }
+    connect() { return this; }
+    start(when = 0, offset = 0) { this.started = true; this.startArgs = [when, offset]; }
+    stop() { this.stopCalls += 1; }
+    disconnect() { this.disconnected = true; }
+  }
   class FakeAudioContext {
-    constructor() { this.state = 'suspended'; this.currentTime = 0; this.destination = {}; this.resumeCalls = 0; this.suspendCalls = 0; audioStats.contexts.push(this); }
+    constructor() { this.state = 'suspended'; this.currentTime = 0; this.destination = {}; this.resumeCalls = 0; this.suspendCalls = 0; audioStats.contexts.push(this); if (options.songAudio) this.decodeAudioData = (bytes) => { audioStats.decodes.push(bytes); return Promise.resolve({ duration: 22, bytes }); }; }
     createGain() { return new FakeGain(); }
     createOscillator() { return new FakeOscillator(this); }
+    createBufferSource() { return new FakeBufferSource(this); }
     resume() { this.state = 'running'; this.resumeCalls += 1; audioStats.resumes += 1; return Promise.resolve(); }
     suspend() { this.state = 'suspended'; this.suspendCalls += 1; audioStats.suspends += 1; return Promise.resolve(); }
   }

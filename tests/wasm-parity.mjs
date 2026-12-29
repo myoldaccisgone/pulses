@@ -73,36 +73,34 @@ console.log('wasm parity: tier_config_json exact match');
 for (let tier = 0; tier < 8; tier++) {
   const half = fbJson[tier].half_window_ms;
   for (const time of [0, 1000, 2181.818181818182]) {
-    for (const cal of [-40, 0, 25]) {
-      for (const offset of [0, half, -half, half - 1e-6, -half + 1e-6, half + 1e-6, -half - 1e-6, 5, -7.25]) {
-        const label = `hit tier=${tier} time=${time} cal=${cal} offset=${offset}`;
-        const run = (Core) => {
-          const c = new Core();
-          c.begin_attempt(1);
-          c.set_calibration_ms(cal);
-          const add = c.add_note(time, tier);
-          const start = c.start_attempt(0);
-          assert.equal(add, 0);
-          assert.equal(start, 1);
-          const res = c.hit(time + cal + offset);
-          return snapshot(c, res);
-        };
-        compare(label, run(fb.GameCore), run(wasmPkg.GameCore));
-      }
-      // tick at active boundary, inclusive miss boundary, and after miss boundary
-      for (const now of [time - half - 1e-4, time - half, time + half, time + half + 1e-4]) {
-        const label = `tick tier=${tier} time=${time} cal=${cal} now=${now}`;
-        const run = (Core) => {
-          const c = new Core();
-          c.begin_attempt(1);
-          c.set_calibration_ms(cal);
-          c.add_note(time, tier);
-          c.start_attempt(0);
-          const res = c.tick(now + cal);
-          return snapshot(c, res);
-        };
-        compare(label, run(fb.GameCore), run(wasmPkg.GameCore));
-      }
+    for (const offset of [0, half, -half, half - 1e-6, -half + 1e-6, half + 1e-6, -half - 1e-6, 5, -7.25]) {
+      const label = `hit tier=${tier} time=${time} offset=${offset}`;
+      const run = (Core) => {
+        const c = new Core();
+        c.begin_attempt(1);
+        const add = c.add_note(time, tier);
+        const start = c.start_attempt(0);
+        assert.equal(add, 0);
+        assert.equal(start, 1);
+        const res = c.hit(time + offset);
+        return snapshot(c, res);
+      };
+      compare(label, run(fb.GameCore), run(wasmPkg.GameCore));
+    }
+    // tick at active boundary, inclusive miss boundary, after miss, and song end
+    const duration = time + half + 1200;
+    for (const now of [time - half - 1e-4, time - half, time + half, time + half + 1e-4, duration - 1, duration, duration + 1]) {
+      const label = `tick tier=${tier} time=${time} now=${now}`;
+      const run = (Core) => {
+        const c = new Core();
+        c.begin_attempt(1);
+        c.add_note(time, tier);
+        c.start_attempt(0);
+        if (now > time + half) c.hit(time);
+        const res = c.tick(now);
+        return snapshot(c, res);
+      };
+      compare(label, run(fb.GameCore), run(wasmPkg.GameCore));
     }
   }
 }
@@ -112,22 +110,21 @@ console.log('wasm parity: every tier hit/tick boundary matrix matches');
   const run = (Core) => {
     const c = new Core();
     c.begin_attempt(2);
-    c.set_calibration_ms(12);
     for (let i = 0; i < 10; i++) assert.equal(c.add_note(1000 + i * 250, i % 5), i);
     assert.equal(c.start_attempt(0), 1);
     const results = [];
     results.push(c.tick(900));
-    results.push(c.hit(1000 + 12 + 10));
-    results.push(c.hit(1250 + 12));
-    results.push(c.hit(1500 + 12 - 16.666666666666668));
-    results.push(c.hit(1750 + 12 + 11.11111111111));
+    results.push(c.hit(1000 + 10));
+    results.push(c.hit(1250));
+    results.push(c.hit(1500 - 16.666666666666668));
+    results.push(c.hit(1750 + 11.11111111111));
     results.push(c.tick(1900));
-    results.push(c.hit(2000 + 12 + 8.33333333333));
+    results.push(c.hit(2000 + 8.33333333333));
     results.push(c.pause(2050));
     results.push(c.tick(999999));
     results.push(c.resume(2050));
     results.push(c.tick(1900));
-    results.push(c.hit(2250 + 12));
+    results.push(c.hit(2250));
     results.push(c.tick(2500 + 100 + 1));
     return { results, snap: snapshot(c) };
   };
@@ -150,15 +147,21 @@ console.log('wasm parity: every tier hit/tick boundary matrix matches');
     for (let i = 0; i < 4; i++) assert.equal(c.hit(500 + i * 500), 1);
     const before = snapshot(c);
     assert.equal(c.hit(500 + 4 * 500), 1);
+    const afterLastHit = snapshot(c);
+    const duration = 2500 + 1000 / 60 / 2 + 1200;
+    assert.equal(c.tick(duration - 1), 1);
+    assert.equal(c.tick(duration), 4);
     const completed = snapshot(c);
-    const duplicate = c.hit(500 + 4 * 500);
-    return { before, completed, duplicate, after: snapshot(c) };
+    const duplicate = c.hit(duration);
+    return { before, afterLastHit, completed, duplicate, after: snapshot(c) };
   };
   const a = run(fb.GameCore);
   const b = run(wasmPkg.GameCore);
   compare('completion before', a.before, b.before);
-  compare('completion final hit', a.completed, b.completed);
+  compare('completion after last hit', a.afterLastHit, b.afterLastHit);
+  compare('completion at song end', a.completed, b.completed);
   compare('completion duplicate', a.after, b.after);
+  assert.equal(b.afterLastHit.status, 1);
   assert.equal(b.duplicate, 0);
   assert.equal(b.after.status, 4);
   assert.equal(b.after.completion, 100);

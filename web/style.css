@@ -189,17 +189,12 @@ h1, h2, h3, p { margin-top: 0; }
 .level-card[data-state="ready"] .level-status { color: var(--text-primary); }
 
 /* Settings */
-.settings-panel { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: clamp(8px, 1.25vw, 12px); overflow: hidden; }
+.settings-panel { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: clamp(8px, 1.25vw, 12px); overflow: hidden; }
 .setting-card { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: clamp(4px, 1vh, 8px); padding: clamp(9px, 1.8vh, 15px) clamp(11px, 1.5vw, 16px); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .setting-title { font-size: 9.5px; font-weight: 800; letter-spacing: .14em; color: var(--text-primary); text-transform: uppercase; }
 .setting-row { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: clamp(9.5px, 1.1vw, 11.5px); line-height: 1.35; color: var(--text-secondary); }
 .setting-value { font: 600 clamp(11px, 1.3vw, 13px) var(--mono); color: var(--text-primary); white-space: nowrap; }
-.small-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-elevated); color: var(--text-primary); font-size: 9px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
-.small-btn:hover { border-color: var(--accent); color: var(--accent); }
-.setting-card > .small-btn { align-self: flex-start; }
-
 .range { width: 100%; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.calib-range { accent-color: var(--accent); }
 
 .switch { position: relative; flex: none; width: 40px; height: 23px; display: inline-block; cursor: pointer; }
 .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -286,23 +281,12 @@ h1, h2, h3, p { margin-top: 0; }
 .auto-note { min-height: 14px; margin: 0; font: 700 8.5px var(--mono); letter-spacing: .12em; color: var(--accent); visibility: hidden; }
 .auto-note.show { visibility: visible; }
 
-/* Modals */
 .modal { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; padding: clamp(12px, 3vw, 28px); background: rgba(250, 249, 246, .86); }
 .modal.open { display: flex; }
-.modal-panel { position: relative; width: min(380px, 90vw); max-height: 100%; overflow: hidden; display: flex; flex-direction: column; gap: clamp(6px, 1.2vh, 10px); padding: clamp(16px, 3.2vh, 28px); border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
-.modal-panel h2 { margin: 0; font-size: clamp(24px, 4.8vh, 36px); line-height: .95; font-weight: 800; letter-spacing: -.045em; }
+.modal-panel { position: relative; width: min(380px, 90vw); max-height: 100%; overflow: hidden; display: flex; flex-direction: column; gap: clamp(6px, 1.2vh, 10px); padding: clamp(14px, 2.8vh, 24px); border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
+.modal-panel h2 { margin: 0; font-size: clamp(22px, 4.4vh, 32px); line-height: .95; font-weight: 800; letter-spacing: -.045em; }
 .modal-copy { margin: 0 0 4px; font-size: clamp(10.5px, 1.2vw, 12px); line-height: 1.4; color: var(--text-secondary); }
 .modal-actions { display: flex; flex-direction: column; gap: clamp(6px, 1vh, 9px); margin-top: 2px; }
-.modal-close { position: absolute; top: 10px; right: 11px; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--background); color: var(--text-secondary); font-size: 18px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
-
-.calib-panel { width: min(460px, 92vw); gap: clamp(4px, .9vh, 7px); padding: clamp(12px, 2.5vh, 20px) clamp(16px, 2.4vw, 24px); }
-.calib-panel h2 { font-size: clamp(20px, 3.7vh, 28px); }
-.calib-panel .modal-copy { margin-bottom: 1px; }
-.calib-value-row { display: flex; align-items: center; justify-content: center; gap: 16px; }
-.calib-value-row strong { min-width: 78px; text-align: center; font: 600 clamp(14px, 2.2vh, 18px) var(--mono); }
-.calib-test-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.calib-test-row span { flex: 1; min-width: 0; text-align: center; font: 700 8px var(--mono); letter-spacing: .07em; color: var(--text-secondary); line-height: 1.3; }
-.calib-tap { min-height: clamp(34px, 7.5vh, 42px); }
 
 .orientation-gate { display: none; position: fixed; inset: 0; z-index: 300; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; background: var(--background); text-align: center; }
 .orientation-gate strong { font-size: 13px; font-weight: 800; letter-spacing: .16em; }

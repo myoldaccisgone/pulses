@@ -22,7 +22,7 @@
         <span class="logo-ring r1"></span><span class="logo-ring r2"></span><span class="logo-ring r3"></span><span class="logo-core"></span>
       </div>
       <strong class="boot-name">PULSES</strong>
-      <span class="boot-caption">CALIBRATING THE PULSE</span>
+      <span class="boot-caption">TUNING THE PULSE</span>
     </div>
   </section>
 
@@ -82,17 +82,9 @@
         <input class="range" id="retryCooldown" type="range" min="0.25" max="3" step="0.25" value="0.5">
       </div>
       <div class="setting-card">
-        <span class="setting-title">INPUT OFFSET</span>
-        <div class="setting-row">
-          <span>Latency compensation for your device.</span>
-          <strong class="setting-value" id="offsetSummary">0 ms</strong>
-        </div>
-        <button class="small-btn" id="openCalibrationButton" type="button">CALIBRATE</button>
-      </div>
-      <div class="setting-card">
         <label class="setting-title" for="soundToggle">SOUND</label>
         <div class="setting-row">
-          <span>Synthesized soundtrack and feedback cues.</span>
+          <span>Original soundtrack and feedback cues.</span>
           <label class="switch"><input id="soundToggle" type="checkbox" checked><i></i></label>
         </div>
       </div>
@@ -169,26 +161,6 @@
     </div>
   </div>
 
-  <div class="modal" id="calibrationModal" role="dialog" aria-modal="true" aria-labelledby="calibTitle">
-    <div class="modal-panel calib-panel">
-      <button class="modal-close" id="closeCalibration" type="button" aria-label="Close calibration">×</button>
-      <span class="eyebrow">INPUT OFFSET</span>
-      <h2 id="calibTitle">CALIBRATION</h2>
-      <p class="modal-copy">Adjust manually, or tap 8 times on the clicks.</p>
-      <div class="calib-value-row">
-        <button class="small-btn" id="calibMinus" type="button">− 5</button>
-        <strong id="calibValue">0 ms</strong>
-        <button class="small-btn" id="calibPlus" type="button">+ 5</button>
-      </div>
-      <input class="range calib-range" id="calibRange" type="range" min="-150" max="150" step="1" value="0">
-      <div class="calib-test-row">
-        <button class="small-btn" id="calibTestButton" type="button">TAP TEST</button>
-        <span id="calibTestResult">TAP 8 TIMES ON THE BEAT</span>
-        <button class="small-btn" id="calibReset" type="button">RESET</button>
-      </div>
-      <button class="btn primary calib-tap" id="calibTapButton" type="button">TAP</button>
-    </div>
-  </div>
 </div>
 <script type="module" src="./app.js"></script>
 </body>

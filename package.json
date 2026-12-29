@@ -7,6 +7,7 @@
     "build:wasm": "wasm-pack build --target web --out-dir web/pkg --out-name pulses_core",
     "test": "node --test tests/*.test.mjs",
     "test:wasm": "node tests/wasm-parity.mjs",
+    "songs": "cargo run --release --manifest-path tools/songgen/Cargo.toml -- web/audio",
     "android:init": "tauri android init && node scripts/patch-android-orientation.mjs",
     "android:landscape": "node scripts/patch-android-orientation.mjs",
     "android:apk": "node scripts/patch-android-orientation.mjs && tauri android build --apk --target aarch64",

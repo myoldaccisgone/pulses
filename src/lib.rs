@@ -148,6 +148,7 @@ const RESULT_FAIL_MISSED: i32 = 4;
 const REASON_NONE: u32 = 0;
 const REASON_MISSED: u32 = 1;
 const BOUNDARY_EPSILON_MS: f64 = 1e-9;
+const SONG_OUTRO_MS: f64 = 1200.0;
 const REASON_TOO_EARLY: u32 = 2;
 const REASON_TOO_LATE: u32 = 3;
 
@@ -178,7 +179,6 @@ pub struct GameCore {
     status: u32,
     current: usize,
     hits: u32,
-    calibration_ms: f64,
     last_offset_ms: f64,
     last_feedback: u32,
     last_result: i32,
@@ -197,7 +197,6 @@ impl GameCore {
             status: STATUS_READY,
             current: 0,
             hits: 0,
-            calibration_ms: 0.0,
             last_offset_ms: 0.0,
             last_feedback: FEEDBACK_NONE,
             last_result: RESULT_IGNORED,
@@ -232,20 +231,8 @@ impl GameCore {
     }
 
     pub fn begin_attempt(&mut self, level_id: u32) {
-        let calibration = self.calibration_ms;
         *self = Self::fresh();
-        self.calibration_ms = calibration;
         self.attempts_started = level_id;
-    }
-
-    pub fn set_calibration_ms(&mut self, calibration_ms: f64) {
-        if calibration_ms.is_finite() {
-            self.calibration_ms = calibration_ms;
-        }
-    }
-
-    pub fn calibration_ms(&self) -> f64 {
-        self.calibration_ms
     }
 
     pub fn add_note(&mut self, time_ms: f64, tier: u32) -> i32 {
@@ -276,19 +263,21 @@ impl GameCore {
         if now_ms.is_finite() && now_ms > self.last_now_ms {
             self.last_now_ms = now_ms;
         }
-        let now = self.last_now_ms - self.calibration_ms;
-        if self.current >= self.notes.len() {
+        let now = self.last_now_ms;
+        if self.current < self.notes.len() {
+            let note = self.notes[self.current];
+            let half = note.half_window_ms();
+            if note.state == NOTE_UPCOMING && now >= note.time_ms - half - BOUNDARY_EPSILON_MS {
+                self.notes[self.current].state = NOTE_ACTIVE;
+            }
+            if now > note.time_ms + half + BOUNDARY_EPSILON_MS {
+                self.notes[self.current].state = NOTE_MISSED;
+                self.set_failure(self.current, REASON_MISSED, false, 0.0, RESULT_FAIL_MISSED);
+                return self.status;
+            }
+        }
+        if self.current >= self.notes.len() && now >= self.song_duration_ms() {
             self.status = STATUS_COMPLETED;
-            return self.status;
-        }
-        let note = self.notes[self.current];
-        let half = note.half_window_ms();
-        if note.state == NOTE_UPCOMING && now >= note.time_ms - half - BOUNDARY_EPSILON_MS {
-            self.notes[self.current].state = NOTE_ACTIVE;
-        }
-        if now > note.time_ms + half + BOUNDARY_EPSILON_MS {
-            self.notes[self.current].state = NOTE_MISSED;
-            self.set_failure(self.current, REASON_MISSED, false, 0.0, RESULT_FAIL_MISSED);
         }
         self.status
     }
@@ -298,14 +287,15 @@ impl GameCore {
             return RESULT_IGNORED;
         }
         if self.current >= self.notes.len() {
-            self.status = STATUS_COMPLETED;
             return RESULT_IGNORED;
+        }
+        if timestamp_ms > self.last_now_ms {
+            self.last_now_ms = timestamp_ms;
         }
         let index = self.current;
         let note = self.notes[index];
         let half = note.half_window_ms();
-        let actual_hit_ms = timestamp_ms - self.calibration_ms;
-        let offset_ms = actual_hit_ms - note.time_ms;
+        let offset_ms = timestamp_ms - note.time_ms;
 
         if offset_ms < -half - BOUNDARY_EPSILON_MS {
             self.set_failure(index, REASON_TOO_EARLY, true, offset_ms, RESULT_FAIL_TOO_EARLY);
@@ -329,9 +319,6 @@ impl GameCore {
         };
         self.last_result = RESULT_HIT;
         self.current += 1;
-        if self.hits as usize == self.notes.len() {
-            self.status = STATUS_COMPLETED;
-        }
         RESULT_HIT
     }
 
@@ -381,12 +368,30 @@ impl GameCore {
         self.current.min(self.notes.len()) as u32
     }
 
-    pub fn completion_percentage(&self) -> f64 {
+    pub fn song_duration_ms(&self) -> f64 {
+        let last_note_end = self
+            .notes
+            .iter()
+            .map(|note| note.time_ms + note.half_window_ms())
+            .fold(0.0_f64, f64::max);
         if self.notes.is_empty() {
             0.0
         } else {
-            self.hits as f64 / self.notes.len() as f64 * 100.0
+            last_note_end + SONG_OUTRO_MS
         }
+    }
+
+    pub fn completion_percentage(&self) -> f64 {
+        let duration = self.song_duration_ms();
+        if duration <= 0.0 {
+            return 0.0;
+        }
+        let elapsed = match self.status {
+            STATUS_READY => 0.0,
+            STATUS_COMPLETED => duration,
+            _ => self.last_now_ms,
+        };
+        (elapsed / duration * 100.0).clamp(0.0, 100.0)
     }
 
     pub fn last_offset_ms(&self) -> f64 {
@@ -528,7 +533,7 @@ mod tests {
 
             let mut core = single(0.0, t);
             assert_eq!(core.hit(0.0), RESULT_HIT);
-            assert_eq!(core.status(), STATUS_COMPLETED);
+            assert_eq!(core.status(), STATUS_PLAYING);
             assert_eq!(core.last_feedback(), "ON TIME");
 
             let mut core = single(0.0, t);
@@ -590,42 +595,40 @@ mod tests {
     }
 
     #[test]
-    fn progress_only_advances_on_successful_hits() {
-        let notes: Vec<(f64, u32)> = (1..=28).map(|i| (i as f64 * 1000.0, 0)).collect();
+    fn progress_advances_continuously_over_song_time() {
+        let notes: Vec<(f64, u32)> = (1..=10).map(|i| (i as f64 * 1000.0, 0)).collect();
         let mut core = scripted(&notes);
+        let duration = 10_000.0 + 100.0 + 1_200.0;
+        approx(core.song_duration_ms(), duration);
         assert_eq!(core.completion_percentage(), 0.0);
         assert_eq!(core.hits(), 0);
 
         assert_eq!(core.tick(1000.0), STATUS_PLAYING);
         assert_eq!(core.note_state(0), NOTE_ACTIVE);
-        assert_eq!(core.completion_percentage(), 0.0);
+        approx(core.completion_percentage(), 1000.0 / duration * 100.0);
 
         assert_eq!(core.tick(1099.0), STATUS_PLAYING);
-        assert_eq!(core.completion_percentage(), 0.0);
-        assert_eq!(core.hits(), 0);
+        approx(core.completion_percentage(), 1099.0 / duration * 100.0);
 
+        // Hitting a note does not jump the percentage.
+        let before_hit = core.completion_percentage();
         assert_eq!(core.hit(1000.0), RESULT_HIT);
-        approx(core.completion_percentage(), 100.0 / 28.0);
+        approx(core.completion_percentage(), before_hit);
         assert_eq!(core.note_state(0), NOTE_HIT);
         assert_eq!(core.current_index(), 1);
 
-        assert_eq!(core.tick(1899.0), STATUS_PLAYING);
-        assert_eq!(core.note_state(1), NOTE_UPCOMING);
-        approx(core.completion_percentage(), 100.0 / 28.0);
-        assert_eq!(core.tick(1900.0), STATUS_PLAYING);
-        assert_eq!(core.note_state(1), NOTE_ACTIVE);
-        approx(core.completion_percentage(), 100.0 / 28.0);
-
+        assert_eq!(core.tick(1750.0), STATUS_PLAYING);
+        approx(core.completion_percentage(), 1750.0 / duration * 100.0);
         assert_eq!(core.hit(2000.0), RESULT_HIT);
-        approx(core.completion_percentage(), 200.0 / 28.0);
+        approx(core.completion_percentage(), 2000.0 / duration * 100.0);
         assert_eq!(core.hits(), 2);
 
-        assert_eq!(core.tick(2899.0), STATUS_PLAYING);
-        approx(core.completion_percentage(), 200.0 / 28.0);
+        // Missing the third note fails at its exact window end and freezes progress.
+        assert_eq!(core.tick(3100.0), STATUS_PLAYING);
         assert_eq!(core.tick(3100.001), STATUS_FAILED);
         assert_eq!(core.hits(), 2);
         assert_eq!(core.failed_index(), 2);
-        approx(core.completion_percentage(), 200.0 / 28.0);
+        approx(core.completion_percentage(), 3100.001 / duration * 100.0);
         assert_eq!(core.failure_reason(), "MISSED");
         assert!(!core.failed_offset_available());
         assert_eq!(core.note_state(2), NOTE_MISSED);
@@ -664,69 +667,42 @@ mod tests {
     }
 
     #[test]
-    fn fifty_ninety_nine_and_hundred_percent_progress() {
-        let notes: Vec<(f64, u32)> = (0..100).map(|i| (i as f64 * 10.0, 0)).collect();
-        let mut core = scripted(&notes);
-        for i in 0..50 {
-            assert_eq!(core.hit(i as f64 * 10.0), RESULT_HIT);
-        }
+    fn progress_reaches_fifty_ninety_nine_and_hundred_by_time() {
+        let mut core = single(10_000.0, 0);
+        let duration = 10_000.0 + 100.0 + 1200.0;
+        approx(core.song_duration_ms(), duration);
+        assert_eq!(core.tick(5650.0), STATUS_PLAYING);
         approx(core.completion_percentage(), 50.0);
-        assert_eq!(core.status(), STATUS_PLAYING);
-        for i in 50..99 {
-            assert_eq!(core.hit(i as f64 * 10.0), RESULT_HIT);
-        }
+        assert_eq!(core.hit(10_000.0), RESULT_HIT);
+        approx(core.completion_percentage(), 10_000.0 / duration * 100.0);
+        assert_eq!(core.tick(11_187.0), STATUS_PLAYING);
         approx(core.completion_percentage(), 99.0);
-        assert_eq!(core.status(), STATUS_PLAYING);
-        assert_eq!(core.hit(990.0), RESULT_HIT);
+        assert_eq!(core.tick(11_299.0), STATUS_PLAYING);
+        assert_eq!(core.tick(11_300.0), STATUS_COMPLETED);
         approx(core.completion_percentage(), 100.0);
-        assert_eq!(core.status(), STATUS_COMPLETED);
-        assert_eq!(core.hits(), 100);
-        assert_eq!(core.current_index(), 100);
-        assert_eq!(core.hit(990.0), RESULT_IGNORED);
-        assert_eq!(core.hits(), 100);
+        assert_eq!(core.hits(), 1);
+        assert_eq!(core.current_index(), 1);
+        assert_eq!(core.hit(11_300.0), RESULT_IGNORED);
+        assert_eq!(core.hits(), 1);
     }
 
     #[test]
-    fn calibration_shifts_hit_and_miss_boundaries() {
-        for &cal in &[-40.0, 25.0] {
-            let mut core = GameCore::new();
-            core.begin_attempt(1);
-            core.set_calibration_ms(cal);
-            core.add_note(1000.0, RingTier::Hz5.index());
-            core.start_attempt(0.0);
-            assert_eq!(core.hit(1000.0 + cal), RESULT_HIT);
-            approx(core.last_offset_ms(), 0.0);
-
-            let mut core = GameCore::new();
-            core.begin_attempt(1);
-            core.set_calibration_ms(cal);
-            core.add_note(1000.0, RingTier::Hz5.index());
-            core.start_attempt(0.0);
-            assert_eq!(core.hit(1000.0 + cal + 100.0), RESULT_HIT);
-            assert_eq!(core.last_feedback(), "LATE");
-
-            let mut core = GameCore::new();
-            core.begin_attempt(1);
-            core.set_calibration_ms(cal);
-            core.add_note(1000.0, RingTier::Hz5.index());
-            core.start_attempt(0.0);
-            assert_eq!(core.tick(1100.0 + cal), STATUS_PLAYING);
-            assert_eq!(core.tick(1100.0 + cal + 0.01), STATUS_FAILED);
-            assert_eq!(core.failure_reason(), "MISSED");
-        }
-    }
-
-    #[test]
-    fn pause_freezes_time_and_input() {
+    fn pause_freezes_time_progress_and_input() {
         let mut core = single(1000.0, 0);
+        assert_eq!(core.tick(950.0), STATUS_PLAYING);
+        let paused_progress = core.completion_percentage();
         assert_eq!(core.pause(950.0), STATUS_PAUSED);
         assert_eq!(core.tick(5000.0), STATUS_PAUSED);
-        assert_eq!(core.note_state(0), NOTE_UPCOMING);
+        assert_eq!(core.completion_percentage(), paused_progress);
+        assert_eq!(core.note_state(0), NOTE_ACTIVE);
         assert_eq!(core.hit(1000.0), RESULT_IGNORED);
         assert_eq!(core.hits(), 0);
         assert_eq!(core.resume(5000.0), STATUS_PLAYING);
         assert_eq!(core.hit(1000.0), RESULT_HIT);
-        assert_eq!(core.status(), STATUS_COMPLETED);
+        assert_eq!(core.status(), STATUS_PLAYING);
+        approx(core.completion_percentage(), 1000.0 / core.song_duration_ms() * 100.0);
+        assert_eq!(core.tick(2300.0), STATUS_COMPLETED);
+        approx(core.completion_percentage(), 100.0);
     }
 
     #[test]
@@ -756,23 +732,13 @@ mod tests {
 
         let mut core = scripted(&[(0.0, 0)]);
         assert_eq!(core.hit(0.0), RESULT_HIT);
-        assert_eq!(core.status(), STATUS_COMPLETED);
+        assert_eq!(core.status(), STATUS_PLAYING);
         assert_eq!(core.hit(0.0), RESULT_IGNORED);
         assert_eq!(core.hits(), 1);
-    }
-
-    #[test]
-    fn calibration_shifts_boundary_without_rounding() {
-        let mut core = single(0.0, 7);
-        core.set_calibration_ms(20.0);
-        let half = RingTier::Hz240.half_window_ms();
-        assert_eq!(core.hit(20.0 + half), RESULT_HIT);
-        approx(core.last_offset_ms(), half);
-
-        let mut core = single(0.0, 7);
-        core.set_calibration_ms(20.0);
-        assert_eq!(core.hit(20.0 + half + 1e-6), RESULT_FAIL_TOO_LATE);
-        assert_eq!(core.hit(f64::NAN), RESULT_IGNORED);
+        assert_eq!(core.tick(1100.0), STATUS_PLAYING);
+        assert_eq!(core.tick(1300.0), STATUS_COMPLETED);
+        assert_eq!(core.hit(0.0), RESULT_IGNORED);
+        assert_eq!(core.hits(), 1);
     }
 
     #[test]

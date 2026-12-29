@@ -57,6 +57,7 @@ export const RESULT_HIT = 1;
 export const RESULT_FAIL_TOO_EARLY = 2;
 export const RESULT_FAIL_TOO_LATE = 3;
 export const RESULT_FAIL_MISSED = 4;
+export const SONG_OUTRO_MS = 1200;
 
 const STATUS_NAMES = ["READY", "PLAYING", "PAUSED", "FAILED", "COMPLETED"];
 const FAILURE_REASONS = ["NONE", "MISSED", "TOO EARLY", "TOO LATE"];
@@ -72,7 +73,6 @@ export class GameCore {
     this._status = STATUS_READY;
     this._current = 0;
     this._hits = 0;
-    this._calibration = 0;
     this._lastOffset = 0;
     this._lastFeedback = 0;
     this._lastResult = RESULT_IGNORED;
@@ -85,18 +85,8 @@ export class GameCore {
   }
 
   begin_attempt(level_id = 0) {
-    const calibration = this._calibration;
     this.reset();
-    this._calibration = calibration;
     this._levelId = Number(level_id) >>> 0;
-  }
-
-  set_calibration_ms(value) {
-    if (Number.isFinite(value)) this._calibration = value;
-  }
-
-  calibration_ms() {
-    return this._calibration;
   }
 
   add_note(time_ms, tier) {
@@ -134,19 +124,21 @@ export class GameCore {
   tick(now_ms) {
     if (this._status !== STATUS_PLAYING) return this._status;
     if (Number.isFinite(now_ms) && now_ms > this._lastNow) this._lastNow = now_ms;
-    const now = this._lastNow - this._calibration;
-    if (this._current >= this._notes.length) {
+    const now = this._lastNow;
+    if (this._current < this._notes.length) {
+      const note = this._notes[this._current];
+      const half = TIER_CONFIG[note.tier].half_window_ms;
+      if (note.state === NOTE_UPCOMING && now >= note.time_ms - half - BOUNDARY_EPSILON_MS) {
+        note.state = NOTE_ACTIVE;
+      }
+      if (now > note.time_ms + half + BOUNDARY_EPSILON_MS) {
+        note.state = NOTE_MISSED;
+        this._fail(this._current, 1, false, 0, RESULT_FAIL_MISSED);
+        return this._status;
+      }
+    }
+    if (this._current >= this._notes.length && now >= this.song_duration_ms()) {
       this._status = STATUS_COMPLETED;
-      return this._status;
-    }
-    const note = this._notes[this._current];
-    const half = TIER_CONFIG[note.tier].half_window_ms;
-    if (note.state === NOTE_UPCOMING && now >= note.time_ms - half - BOUNDARY_EPSILON_MS) {
-      note.state = NOTE_ACTIVE;
-    }
-    if (now > note.time_ms + half + BOUNDARY_EPSILON_MS) {
-      note.state = NOTE_MISSED;
-      this._fail(this._current, 1, false, 0, RESULT_FAIL_MISSED);
     }
     return this._status;
   }
@@ -155,15 +147,12 @@ export class GameCore {
     if (this._status !== STATUS_PLAYING || !Number.isFinite(timestamp_ms)) {
       return RESULT_IGNORED;
     }
-    if (this._current >= this._notes.length) {
-      this._status = STATUS_COMPLETED;
-      return RESULT_IGNORED;
-    }
+    if (this._current >= this._notes.length) return RESULT_IGNORED;
+    if (timestamp_ms > this._lastNow) this._lastNow = timestamp_ms;
     const index = this._current;
     const note = this._notes[index];
     const half = TIER_CONFIG[note.tier].half_window_ms;
-    const actualHitMs = timestamp_ms - this._calibration;
-    const offsetMs = actualHitMs - note.time_ms;
+    const offsetMs = timestamp_ms - note.time_ms;
 
     if (offsetMs < -half - BOUNDARY_EPSILON_MS) {
       this._fail(index, 2, true, offsetMs, RESULT_FAIL_TOO_EARLY);
@@ -175,14 +164,12 @@ export class GameCore {
       return RESULT_FAIL_TOO_LATE;
     }
 
-    note.state = NOTE_ACTIVE;
     note.state = NOTE_HIT;
     this._hits += 1;
     this._lastOffset = offsetMs;
     this._lastFeedback = offsetMs < 0 ? 1 : offsetMs > 0 ? 2 : 3;
     this._lastResult = RESULT_HIT;
     this._current += 1;
-    if (this._hits === this._notes.length) this._status = STATUS_COMPLETED;
     return RESULT_HIT;
   }
 
@@ -220,9 +207,23 @@ export class GameCore {
     return Math.min(this._current, this._notes.length);
   }
 
-  completion_percentage() {
+  song_duration_ms() {
     if (this._notes.length === 0) return 0;
-    return (this._hits / this._notes.length) * 100;
+    let lastNoteEnd = 0;
+    for (const note of this._notes) {
+      const end = note.time_ms + TIER_CONFIG[note.tier].half_window_ms;
+      if (end > lastNoteEnd) lastNoteEnd = end;
+    }
+    return lastNoteEnd + SONG_OUTRO_MS;
+  }
+
+  completion_percentage() {
+    const duration = this.song_duration_ms();
+    if (duration <= 0) return 0;
+    let elapsed = this._lastNow;
+    if (this._status === STATUS_READY) elapsed = 0;
+    else if (this._status === STATUS_COMPLETED) elapsed = duration;
+    return Math.min(100, Math.max(0, (elapsed / duration) * 100));
   }
 
   last_offset_ms() {

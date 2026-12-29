@@ -89,7 +89,7 @@ const RING_TRAVEL_MS = 1950;
 const SONG_VERSION = 2;
 const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], major: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10] };
 const PROGRESS_KEY = "pulses-progress-v2";
-const LEGACY_KEYS = ["pulses-bests", "pulses-unlocked"];
+const LEGACY_KEYS = ["pulses-bests", "pulses-unlocked", "pulses-calibration"];
 
 function readJSON(key, fallback) {
   try {
@@ -114,10 +114,6 @@ function writeNumber(key, value) {
   try { localStorage.setItem(key, String(value)); } catch (error) {}
 }
 
-function clampCalibration(value) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(-150, Math.min(150, Math.round(value)));
-}
 function clampCooldown(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return 0.5;
@@ -132,7 +128,6 @@ const settings = {
   sound: rawSettings.sound !== false,
 };
 let soundOn = settings.sound;
-let calibrationMs = clampCalibration(readNumber("pulses-calibration", 0));
 
 function normalizeCompleted(input) {
   const result = new Array(levels.length).fill(false);
@@ -279,7 +274,6 @@ const dom = {
   levelsBack: $("levelsBack"), levelsProgress: $("levelsProgress"), levelGrid: $("levelGrid"),
   settingsBack: $("settingsBack"), autoRetryToggle: $("autoRetryToggle"), retryCooldown: $("retryCooldown"),
   retryCooldownValue: $("retryCooldownValue"), soundToggle: $("soundToggle"),
-  openCalibrationButton: $("openCalibrationButton"), offsetSummary: $("offsetSummary"),
   splashStage: $("splashStage"), splashName: $("splashName"), splashRings: $("splashRings"),
   splashSong: $("splashSong"), splashBpm: $("splashBpm"), splashHint: $("splashHint"),
   arena: $("arena"), gameStage: $("gameStage"), gameLevelName: $("gameLevelName"),
@@ -292,10 +286,6 @@ const dom = {
   resultMenuButton: $("resultMenuButton"),
   gameMenu: $("gameMenu"), menuStageName: $("menuStageName"), resumeButton: $("resumeButton"),
   restartButton: $("restartButton"), quitButton: $("quitButton"),
-  calibrationModal: $("calibrationModal"), closeCalibration: $("closeCalibration"),
-  calibMinus: $("calibMinus"), calibPlus: $("calibPlus"), calibValue: $("calibValue"),
-  calibRange: $("calibRange"), calibTestButton: $("calibTestButton"), calibTestResult: $("calibTestResult"),
-  calibReset: $("calibReset"), calibTapButton: $("calibTapButton"),
 };
 
 let gameState = GAME_STATE.MENU;
@@ -342,9 +332,9 @@ function hideAllScreens() { showScreen(""); }
 function currentLevel() { return levels[currentLevelIndex]; }
 function currentSong() { return getSong(currentLevel()); }
 function gameElapsedMs() { return performance.now() - levelStartClockMs; }
-function formatPercent(hits, total) {
-  if (!total) return "0%";
-  return `${Math.floor((hits / total) * 100)}%`;
+function formatPercent(value) {
+  if (!Number.isFinite(value)) return "0%";
+  return `${Math.floor(clamp(value, 0, 100))}%`;
 }
 function signedMs(value) {
   if (!Number.isFinite(value)) return "—";
@@ -361,7 +351,10 @@ let nextStep = 0;
 let musicTimer = 0;
 let audioStepMs = 0;
 let audioSong = null;
+let musicSource = null;
 const activeVoices = new Set();
+const songBuffers = new Map();
+const songBufferLoads = new Map();
 
 function ensureAudio() {
   if (audioCtx) return audioCtx;
@@ -477,10 +470,77 @@ function scheduleMusicTick() {
   }
   pruneVoices();
 }
-function startMusic() {
+function songAudioUrl(level) {
+  return new URL(`./audio/stage-${level.id}.wav`, import.meta.url).href;
+}
+function loadSongBuffer(level) {
+  const id = level.id;
+  if (songBuffers.has(id)) return Promise.resolve(songBuffers.get(id));
+  if (songBufferLoads.has(id)) return songBufferLoads.get(id);
+  const ctx = ensureAudio();
+  if (!ctx || typeof ctx.decodeAudioData !== "function" || typeof fetch !== "function") {
+    return Promise.resolve(null);
+  }
+  const request = fetch(songAudioUrl(level))
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.arrayBuffer();
+    })
+    .then((bytes) => ctx.decodeAudioData(bytes))
+    .then((buffer) => {
+      songBuffers.set(id, buffer);
+      return buffer;
+    })
+    .catch((error) => {
+      console.warn(`PULSES: could not load song ${level.id}; using live fallback.`, error);
+      return null;
+    })
+    .finally(() => { songBufferLoads.delete(id); });
+  songBufferLoads.set(id, request);
+  return request;
+}
+function stopMusicSource() {
+  if (!musicSource) return;
+  const source = musicSource;
+  musicSource = null;
+  source.onended = null;
+  try { source.stop(); } catch (error) {}
+  try { source.disconnect(); } catch (error) {}
+}
+function playSongBuffer(buffer) {
+  if (!soundOn || !audioCtx || !masterGain || !buffer) return;
+  stopMusicTimer();
+  stopAllVoices();
+  stopMusicSource();
+  audioSong = null;
+  const offsetSec = Math.max(0, gameElapsedMs() / 1000);
+  if (offsetSec >= buffer.duration) return;
+  const source = audioCtx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(masterGain);
+  source.onended = () => {
+    if (musicSource === source) {
+      musicSource = null;
+      try { source.disconnect(); } catch (error) {}
+    }
+  };
+  try {
+    source.start(0, offsetSec);
+  } catch (error) {
+    console.warn("PULSES: song playback failed; using live fallback.", error);
+    try { source.disconnect(); } catch (disconnectError) {}
+    startSynthMusic();
+    return;
+  }
+  musicSource = source;
+  audioStartCtxSec = audioCtx.currentTime - offsetSec;
+  diag.audio = audioCtx.state;
+}
+function startSynthMusic() {
   if (!soundOn) return;
   unlockAudio();
   if (!audioCtx) return;
+  stopMusicSource();
   const song = currentSong();
   audioSong = { bars: song.bars, stepMs: 60000 / song.bpm / 4 };
   audioStepMs = audioSong.stepMs;
@@ -492,10 +552,30 @@ function startMusic() {
   scheduleMusicTick();
   musicTimer = window.setInterval(scheduleMusicTick, 40);
 }
+function startMusic() {
+  if (!soundOn) return;
+  unlockAudio();
+  const ctx = audioCtx;
+  if (!ctx) return;
+  const lv = currentLevel();
+  const cached = songBuffers.get(lv.id);
+  if (cached) { playSongBuffer(cached); return; }
+  if (typeof ctx.decodeAudioData !== "function" || typeof fetch !== "function") {
+    startSynthMusic();
+    return;
+  }
+  stopMusicSource();
+  loadSongBuffer(lv).then((buffer) => {
+    if (!soundOn || gameState !== GAME_STATE.PLAYING || musicSource) return;
+    if (buffer) playSongBuffer(buffer);
+    else startSynthMusic();
+  });
+}
 function stopMusicTimer() {
   if (musicTimer) { window.clearInterval(musicTimer); musicTimer = 0; }
 }
 function stopAudio(clearSong = true) {
+  stopMusicSource();
   stopMusicTimer();
   stopAllVoices();
   if (clearSong) audioSong = null;
@@ -505,13 +585,8 @@ function stopAudio(clearSong = true) {
   diag.audio = audioCtx ? audioCtx.state : "none";
 }
 function syncMusicToClock() {
-  if (!audioCtx || !audioSong || !soundOn) return;
-  const gameMs = gameElapsedMs();
-  audioStartCtxSec = audioCtx.currentTime - gameMs / 1000;
-  const totalSteps = audioSong.bars.length * 16;
-  const step = Math.max(0, Math.ceil(gameMs / audioStepMs));
-  nextStep = ((step % totalSteps) + totalSteps) % totalSteps;
-  scheduleMusicTick();
+  if (!soundOn || gameState !== GAME_STATE.PLAYING) return;
+  startMusic();
 }
 
 const ringChips = (container, tierIds, labels = true) => {
@@ -604,9 +679,6 @@ function syncSettingsUi() {
   if (dom.retryCooldown) dom.retryCooldown.value = String(settings.retryCooldown);
   if (dom.retryCooldownValue) dom.retryCooldownValue.textContent = `${Number(settings.retryCooldown.toFixed(2))}s`;
   if (dom.soundToggle) dom.soundToggle.checked = soundOn;
-  if (dom.offsetSummary) dom.offsetSummary.textContent = signedMs(calibrationMs);
-  if (dom.calibValue) dom.calibValue.textContent = `${calibrationMs} ms`;
-  if (dom.calibRange) dom.calibRange.value = String(calibrationMs);
 }
 
 function resizeCanvas(force = false) {
@@ -659,41 +731,42 @@ function drawArena(now) {
   const targetRadius = Math.min(w, h) * 0.285;
   const maxRadius = Math.hypot(w, h) * 0.52;
   const thicknessScale = clamp(Math.min(w, h) / 430, 0.62, 1.15);
-  drawTarget(ctx, w, h, targetRadius);
 
   const status = core.status();
-  if (status !== STATUS.PLAYING && status !== STATUS.PAUSED && status !== STATUS.FAILED) return;
-  const gameMs = status === STATUS.PAUSED ? pausedGameMs : gameElapsedMs();
-  const total = core.total_notes();
-  let start = core.current_index();
-  if (start < 0) start = 0;
-  let drawn = 0;
-  for (let i = start; i < total && drawn < 6; i++) {
-    const state = core.note_state(i);
-    if (state === NOTE_STATE.HIT || state === NOTE_STATE.MISSED) continue;
-    const noteTime = core.note_time_ms(i);
-    const delta = noteTime - gameMs;
-    if (state === NOTE_STATE.UPCOMING && delta > RING_TRAVEL_MS) continue;
-    const tierId = core.note_tier(i);
-    const tier = tierConfig[tierId];
-    if (!tier) continue;
-    const progress = clamp(delta / RING_TRAVEL_MS, 0, 1);
-    const radius = state === NOTE_STATE.ACTIVE ? targetRadius : targetRadius + (maxRadius - targetRadius) * progress;
-    const lineWidth = Math.max(1.6, tier.thickness * thicknessScale);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
-    if (tierId === HZ5) {
-      ctx.strokeStyle = "rgba(36, 36, 36, 0.24)";
-      ctx.lineWidth = lineWidth + 2;
+  if (status === STATUS.PLAYING || status === STATUS.PAUSED || status === STATUS.FAILED) {
+    const gameMs = status === STATUS.PAUSED ? pausedGameMs : gameElapsedMs();
+    const total = core.total_notes();
+    let start = core.current_index();
+    if (start < 0) start = 0;
+    let drawn = 0;
+    for (let i = start; i < total && drawn < 6; i++) {
+      const state = core.note_state(i);
+      if (state === NOTE_STATE.HIT || state === NOTE_STATE.MISSED) continue;
+      const noteTime = core.note_time_ms(i);
+      const delta = noteTime - gameMs;
+      if (state === NOTE_STATE.UPCOMING && delta > RING_TRAVEL_MS) continue;
+      const tierId = core.note_tier(i);
+      const tier = tierConfig[tierId];
+      if (!tier) continue;
+      const progress = clamp(delta / RING_TRAVEL_MS, 0, 1);
+      const radius = state === NOTE_STATE.ACTIVE ? targetRadius : targetRadius + (maxRadius - targetRadius) * progress;
+      const lineWidth = Math.max(1.6, tier.thickness * thicknessScale);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
+      if (tierId === HZ5) {
+        ctx.strokeStyle = "rgba(36, 36, 36, 0.24)";
+        ctx.lineWidth = lineWidth + 2;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = tier.color;
+      ctx.lineWidth = lineWidth;
       ctx.stroke();
+      ctx.restore();
+      drawn += 1;
     }
-    ctx.strokeStyle = tier.color;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
-    ctx.restore();
-    drawn += 1;
   }
+  drawTarget(ctx, w, h, targetRadius);
 }
 
 function adaptQuality(timestamp) {
@@ -728,11 +801,11 @@ function renderLoop(timestamp) {
   requestAnimationFrame(renderLoop);
   const renderStart = performance.now();
   if (gameState === GAME_STATE.PLAYING) {
-    const gameMs = gameElapsedMs();
-    core.tick(gameMs);
     checkMiss();
-    if (core.status() === STATUS.FAILED) { handleFailure(); diagnostics.frame(timestamp, performance.now() - renderStart); return; }
-    if (core.status() === STATUS.COMPLETED) { handleCompletion(); diagnostics.frame(timestamp, performance.now() - renderStart); return; }
+    if (gameState !== GAME_STATE.PLAYING) {
+      diagnostics.frame(timestamp, performance.now() - renderStart);
+      return;
+    }
     adaptQuality(timestamp);
   }
   if (gameState === GAME_STATE.PLAYING || gameState === GAME_STATE.PAUSED || gameState === GAME_STATE.FAILED || gameState === GAME_STATE.COMPLETED) {
@@ -742,13 +815,12 @@ function renderLoop(timestamp) {
 }
 
 function updateHUD(force = false) {
-  const hits = core.hits();
-  const total = core.total_notes();
-  const pct = total > 0 ? Math.floor((hits / total) * 100) : 0;
-  const signature = `${hits}/${total}`;
+  const pct = clamp(core.completion_percentage(), 0, 100);
+  const display = Math.floor(pct);
+  const signature = `${display}|${pct.toFixed(2)}`;
   if (!force && signature === lastHudSignature) return;
   lastHudSignature = signature;
-  if (dom.completionValue) dom.completionValue.textContent = String(pct);
+  if (dom.completionValue) dom.completionValue.textContent = String(display);
   if (dom.progressFill) dom.progressFill.style.transform = `scaleX(${clamp(pct / 100, 0, 1)})`;
 }
 
@@ -803,8 +875,6 @@ function clearAutoRetry() {
 }
 function closeModals() {
   if (dom.gameMenu) dom.gameMenu.classList.remove("open");
-  if (dom.calibrationModal) dom.calibrationModal.classList.remove("open");
-  stopCalibrationTest();
 }
 
 function scheduleMissTimer() {
@@ -814,7 +884,7 @@ function scheduleMissTimer() {
   const total = core.total_notes();
   if (index >= total) return;
   const tier = tierConfig[core.note_tier(index)] || tierConfig[0];
-  const deadline = core.note_time_ms(index) + tier.half_window_ms + calibrationMs;
+  const deadline = core.note_time_ms(index) + tier.half_window_ms;
   const delay = Math.max(0, deadline - gameElapsedMs()) + 3;
   missTimer = window.setTimeout(() => {
     missTimer = 0;
@@ -828,6 +898,7 @@ function checkMiss() {
   const status = core.tick(gameElapsedMs());
   if (status === STATUS.FAILED) handleFailure();
   else if (status === STATUS.COMPLETED) handleCompletion();
+  else updateHUD();
 }
 
 function setHudForLevel(index) {
@@ -850,7 +921,6 @@ function startSplash(index) {
   setGameState(GAME_STATE.READY);
   core = new CoreClass();
   core.reset();
-  core.set_calibration_ms(calibrationMs);
   updateTierReadout(chartTierIds(levels[index])[0]);
   const lv = levels[index];
   if (dom.splashStage) dom.splashStage.textContent = `STAGE ${String(lv.id).padStart(2, "0")}`;
@@ -865,6 +935,7 @@ function startSplash(index) {
     loader.replaceWith(fresh);
   }
   showScreen("splashScreen");
+  if (soundOn) loadSongBuffer(lv);
   splashTimer = window.setTimeout(() => {
     splashTimer = 0;
     if (gameState === GAME_STATE.READY) beginFromSplash();
@@ -892,7 +963,6 @@ function startLevelNow(index) {
   }
   core = new CoreClass();
   core.reset();
-  core.set_calibration_ms(calibrationMs);
   core.begin_attempt(lv.id);
   currentChart = makeChart(lv);
   for (const note of currentChart) core.add_note(note.time, note.tier);
@@ -951,10 +1021,8 @@ function inputHit(timestampMs, source = "pointer") {
     showFeedback(RESULT.HIT, core.last_offset_ms(), core.last_feedback());
     playEffect("hit");
     const next = core.current_index();
-    if (next < core.total_notes()) updateTierReadout(core.note_tier(next));
-    if (core.status() === STATUS.COMPLETED) {
-      handleCompletion();
-    } else {
+    if (next < core.total_notes()) {
+      updateTierReadout(core.note_tier(next));
       scheduleMissTimer();
     }
     return result;
@@ -985,7 +1053,7 @@ function handleFailure() {
   if (dom.resultKicker) dom.resultKicker.textContent = "ATTEMPT FAILED";
   if (dom.resultTitle) dom.resultTitle.textContent = reason;
   if (dom.resultMessage) dom.resultMessage.textContent = messages[reason] || "The attempt ended. Try again.";
-  if (dom.resultCompletion) dom.resultCompletion.textContent = formatPercent(hits, total);
+  if (dom.resultCompletion) dom.resultCompletion.textContent = formatPercent(core.completion_percentage());
   if (dom.resultNotes) dom.resultNotes.textContent = `${hits} / ${total}`;
   if (dom.resultTiming) dom.resultTiming.textContent = offsetAvailable ? signedMs(offset) : "—";
   if (dom.nextButton) dom.nextButton.hidden = true;
@@ -1141,87 +1209,6 @@ function cancelSplash() {
   showScreen("levelsScreen");
 }
 
-let calibrationTest = { active: false, times: [], taps: [], timers: [], timeout: 0 };
-function stopCalibrationTest() {
-  for (const id of calibrationTest.timers) window.clearTimeout(id);
-  if (calibrationTest.timeout) window.clearTimeout(calibrationTest.timeout);
-  calibrationTest = { active: false, times: [], taps: [], timers: [], timeout: 0 };
-}
-function openCalibration() {
-  stopCalibrationTest();
-  syncSettingsUi();
-  if (dom.calibTestResult) dom.calibTestResult.textContent = "TAP 8 TIMES ON THE BEAT";
-  if (dom.calibrationModal) dom.calibrationModal.classList.add("open");
-}
-function closeCalibration() {
-  stopCalibrationTest();
-  if (dom.calibrationModal) dom.calibrationModal.classList.remove("open");
-  syncSettingsUi();
-}
-function setCalibration(value, save = true) {
-  calibrationMs = clampCalibration(value);
-  if (save) writeNumber("pulses-calibration", calibrationMs);
-  syncSettingsUi();
-}
-function startCalibrationTest() {
-  stopCalibrationTest();
-  unlockAudio();
-  const ctx = ensureAudio();
-  if (!ctx || !soundOn) {
-    if (dom.calibTestResult) dom.calibTestResult.textContent = soundOn ? "AUDIO UNAVAILABLE" : "ENABLE SOUND TO TEST";
-    return;
-  }
-  const count = 8, gap = 520, lead = 900;
-  const base = performance.now() + lead;
-  const test = { active: true, times: [], taps: [], timers: [], timeout: 0 };
-  calibrationTest = test;
-  if (dom.calibTestResult) dom.calibTestResult.textContent = "0 / 8 · LISTEN AND TAP";
-  for (let i = 0; i < count; i++) {
-    const targetMs = base + i * gap;
-    test.times.push(targetMs);
-    const delay = Math.max(0, targetMs - performance.now());
-    const id = window.setTimeout(() => {
-      if (!calibrationTest.active) return;
-      const when = audioCtx.currentTime + 0.01;
-      makeTone(when, 880, 0.075, 0.2, "sine", 1320, 0.002);
-      makeTone(when + 0.02, 440, 0.06, 0.06, "sine", 0, 0.002);
-    }, delay);
-    test.timers.push(id);
-  }
-  test.timeout = window.setTimeout(() => {
-    if (!calibrationTest.active) return;
-    finishCalibrationTest();
-  }, lead + count * gap + 800);
-}
-function finishCalibrationTest() {
-  const test = calibrationTest;
-  if (!test.active) return;
-  test.active = false;
-  for (const id of test.timers) window.clearTimeout(id);
-  if (test.timeout) window.clearTimeout(test.timeout);
-  const taps = test.taps;
-  if (taps.length < 6) {
-    if (dom.calibTestResult) dom.calibTestResult.textContent = `ONLY ${taps.length} / 8 TAPS · TRY AGAIN`;
-    return;
-  }
-  const offsets = taps.map((tap, i) => tap - test.times[i]);
-  offsets.sort((a, b) => a - b);
-  const median = offsets[Math.floor(offsets.length / 2)];
-  const rounded = Math.round(median);
-  setCalibration(calibrationMs + rounded);
-  if (dom.calibTestResult) dom.calibTestResult.textContent = `MEASURED ${signedMs(rounded)} · SAVED ${signedMs(calibrationMs)}`;
-}
-function calibrationTap(timestampMs) {
-  const test = calibrationTest;
-  if (!test.active) return;
-  if (test.taps.length >= test.times.length) return;
-  const index = test.taps.length;
-  const tapAt = Number.isFinite(timestampMs) ? timestampMs : performance.now();
-  test.taps.push(tapAt);
-  if (dom.calibTestResult) dom.calibTestResult.textContent = `${test.taps.length} / ${test.times.length} · KEEP THE BEAT`;
-  if (test.taps.length >= test.times.length) finishCalibrationTest();
-}
-
 let orientationLockAttempted = false;
 function isPortraitViewport() {
   return window.innerHeight > window.innerWidth;
@@ -1287,20 +1274,10 @@ function handleSplashPointerDown(event) {
   beginFromSplash();
 }
 
-function handleCalibrationTap(event) {
-  const now = performance.now();
-  calibrationTap(eventTimestampMs(event, now));
-  if (typeof event.preventDefault === "function") event.preventDefault();
-}
 
 function handleKeyDown(event) {
   if (event.repeat) return;
   const key = event.key;
-  const calibOpen = !!(dom.calibrationModal && dom.calibrationModal.classList.contains("open"));
-  if (calibOpen) {
-    if (key === "Escape") { event.preventDefault(); closeCalibration(); }
-    return;
-  }
   const gameMenuOpen = !!(dom.gameMenu && dom.gameMenu.classList.contains("open"));
   if (gameMenuOpen) {
     if (key === "Escape") { event.preventDefault(); unlockAudio(); resumeGame(); }
@@ -1374,26 +1351,16 @@ function bindUi() {
     saveSettings();
     setMasterGain();
     if (!soundOn) {
+      stopMusicSource();
       stopMusicTimer();
       stopAllVoices();
+      audioSong = null;
     } else if (gameState === GAME_STATE.PLAYING) {
       unlockAudio();
       startMusic();
     }
     syncSettingsUi();
   });
-  dom.openCalibrationButton && dom.openCalibrationButton.addEventListener("click", () => { playEffect("ui"); openCalibration(); });
-  dom.closeCalibration && dom.closeCalibration.addEventListener("click", closeCalibration);
-  dom.calibMinus && dom.calibMinus.addEventListener("click", () => setCalibration(calibrationMs - 5));
-  dom.calibPlus && dom.calibPlus.addEventListener("click", () => setCalibration(calibrationMs + 5));
-  dom.calibRange && dom.calibRange.addEventListener("input", () => setCalibration(Number(dom.calibRange.value)));
-  dom.calibReset && dom.calibReset.addEventListener("click", () => setCalibration(0));
-  dom.calibTestButton && dom.calibTestButton.addEventListener("click", startCalibrationTest);
-  dom.calibTapButton && dom.calibTapButton.addEventListener("pointerdown", handleCalibrationTap);
-  dom.calibTapButton && dom.calibTapButton.addEventListener("click", (event) => {
-    if (event.detail === 0) handleCalibrationTap(event);
-  });
-
   dom.menuButton && dom.menuButton.addEventListener("click", () => { pauseGame(); });
   dom.resumeButton && dom.resumeButton.addEventListener("click", () => { unlockAudio(); playEffect("ui"); resumeGame(); });
   dom.restartButton && dom.restartButton.addEventListener("click", () => { playEffect("ui"); restartLevel(); });
@@ -1476,12 +1443,6 @@ export {
   handleFailure,
   handleCompletion,
   startAutoRetry,
-  setCalibration,
-  openCalibration,
-  closeCalibration,
-  startCalibrationTest,
-  calibrationTap,
-  finishCalibrationTest,
   forceLandscape,
   showFeedback,
   updateHUD,
