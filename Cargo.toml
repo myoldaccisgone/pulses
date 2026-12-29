@@ -2,7 +2,7 @@
 name = "pulses-core"
 version = "0.1.0"
 edition = "2021"
-description = "Rust scoring core for PULSES rhythm game"
+description = "Rust gameplay core for PULSES rhythm game"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

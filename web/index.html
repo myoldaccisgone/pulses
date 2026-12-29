@@ -1,40 +1,195 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080B10"><meta name="description" content="PULSES — Feel the beat. Master the timing.">
-<title>PULSES — Rhythm Precision</title><link rel="stylesheet" href="./style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#FAF9F6">
+<meta name="description" content="PULSES — Feel the beat. Master the timing.">
+<title>PULSES — Rhythm Precision</title>
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
-<header class="topbar"><a class="brand" href="#"><span class="brand-mark">P</span><span>PULSES</span></a><div class="top-meta"><i></i> RHYTHM ENGINE <span>PRE-ALPHA 0.1</span></div><button class="icon-button" id="soundToggle" aria-label="Toggle sound">♪</button></header>
-<main>
-<section class="screen active" id="homeScreen">
-  <div class="hero"><div class="eyebrow"><b></b> RHYTHM / PRECISION / ARCADE</div>
-  <h1>FEEL THE BEAT.<br><span>MASTER THE TIMING.</span></h1>
-  <p>Every millisecond matters. Clear five stages, sharpen your timing, and prove your precision.</p>
-  <div class="hero-actions"><button class="primary-button" id="levelsButton">SELECT LEVEL <span>↗</span></button><button class="text-button" id="howButton">HOW TO PLAY →</button></div>
+<div class="app" id="app">
+  <div class="orientation-gate" aria-hidden="true">
+    <div class="gate-device"><span></span></div>
+    <strong>ROTATE TO LANDSCAPE</strong>
+    <p>PULSES is a fixed-landscape precision game.</p>
   </div>
-  <div class="home-bottom"><div class="feature"><b>01</b><div><strong>FIVE STAGES</strong><small>One campaign. Rising pressure.</small></div></div><div class="feature"><b>02</b><div><strong>PRECISION FIRST</strong><small>Millisecond-based judgment</small></div></div><div class="feature"><b>03</b><div><strong>PROCEDURAL AUDIO</strong><small>Original generated rhythm</small></div></div></div>
-</section>
-<section class="screen" id="levelsScreen">
-  <div class="section-head"><button class="back-button" id="homeButton">← BACK</button><div class="eyebrow">THE CAMPAIGN</div><h2>Choose your <span>level.</span></h2><p>Each stage introduces tighter timing and more complex rhythm patterns.</p></div>
-  <div class="level-grid" id="levelGrid"></div>
-  <div class="legend"><span><i class="dot unlocked"></i> AVAILABLE</span><span><i class="dot locked"></i> LOCKED</span><span>PASS REQUIREMENT: 80% ACCURACY</span></div>
-</section>
-<section class="screen game-screen" id="gameScreen">
-  <div class="game-head"><button class="back-button" id="exitButton">← <span>LEVELS</span></button><div class="session-label"><i></i><span id="levelName">LEVEL 01</span></div><div class="bpm-readout"><span id="bpmValue">100</span><small> BPM</small></div></div>
-  <div class="stats-row"><div class="stat"><small>SCORE</small><strong id="scoreValue">000000</strong></div><div class="stat"><small>COMBO</small><strong id="comboValue">0<span>x</span></strong></div><div class="stat"><small>ACCURACY</small><strong id="accuracyValue">100.0<span>%</span></strong></div></div>
-  <div class="arena-wrap"><canvas id="arena"></canvas><div class="arena-overlay"><div class="judgment" id="judgment">GET READY</div><div class="timing" id="timingText">TAP WHEN THE PULSE REACHES THE CENTER</div></div><button class="hit-button" id="hitButton">TAP</button></div>
-  <div class="game-footer"><div><small>RING PRECISION</small><strong id="tierLabel">WHITE / STANDARD</strong></div><div class="progress-wrap"><div class="progress-label"><small>LEVEL PROGRESS</small><small id="progressText">0 / 40</small></div><div class="progress-track"><span id="progressBar"></span></div></div><button class="pause-button" id="pauseButton">Ⅱ</button></div>
-</section>
-<section class="screen" id="resultScreen">
-  <div class="result-card"><div class="eyebrow">STAGE REPORT</div><div class="result-kicker" id="resultKicker">LEVEL COMPLETE</div><h2 id="resultTitle">WELL PLAYED.</h2><p id="resultMessage">Your timing is getting sharper.</p>
-  <div class="result-stats"><div><small>SCORE</small><strong id="resultScore">0</strong></div><div><small>ACCURACY</small><strong id="resultAccuracy">0%</strong></div><div><small>MAX COMBO</small><strong id="resultCombo">0x</strong></div></div>
-  <div class="result-actions"><button class="primary-button" id="nextButton">NEXT LEVEL ↗</button><button class="text-button" id="retryButton">RETRY</button><button class="text-button" id="resultLevelsButton">LEVEL SELECT</button></div></div>
-</section>
-</main>
-<div class="modal" id="howModal"><div class="modal-card"><button class="modal-close" id="closeModal">×</button><div class="eyebrow">QUICK GUIDE</div><h3>Hit the pulse.<br><span>Own the moment.</span></h3><p>Tap or press Space / Enter when the moving pulse reaches the center ring. Early and late inputs are measured in milliseconds.</p><div class="ring-guide"><div><i class="white"></i><b>WHITE</b><small>Standard · ±25 ms</small></div><div><i class="yellow"></i><b>YELLOW</b><small>60 Hz · ±8.33 ms</small></div><div><i class="orange"></i><b>ORANGE</b><small>120 Hz · ±4.17 ms</small></div><div><i class="red"></i><b>RED</b><small>240 Hz · ±2.08 ms</small></div></div><p class="fine">Clear a level with at least 80% accuracy to unlock the next stage.</p></div></div>
-<div class="toast" id="toast"></div>
+
+  <section class="screen active" id="bootScreen">
+    <div class="boot-inner">
+      <div class="logo logo-small" aria-hidden="true">
+        <span class="logo-ring r1"></span><span class="logo-ring r2"></span><span class="logo-ring r3"></span><span class="logo-core"></span>
+      </div>
+      <strong class="boot-name">PULSES</strong>
+      <span class="boot-caption">CALIBRATING THE PULSE</span>
+    </div>
+  </section>
+
+  <section class="screen" id="mainScreen">
+    <div class="main-layout">
+      <div class="brand-block">
+        <div class="logo" aria-hidden="true">
+          <span class="logo-ring r1"></span><span class="logo-ring r2"></span><span class="logo-ring r3"></span><span class="logo-core"></span>
+        </div>
+        <span class="eyebrow">RHYTHM PRECISION</span>
+        <h1 class="title">PULSES</h1>
+        <p class="tagline">Feel the beat. Master the timing.</p>
+      </div>
+      <div class="main-side">
+        <div class="main-actions">
+          <button class="btn primary" id="playButton" type="button">PLAY</button>
+          <button class="btn" id="levelsButton" type="button">LEVEL SELECT</button>
+          <button class="btn" id="settingsButton" type="button">SETTINGS</button>
+        </div>
+        <div class="menu-progress">
+          <div class="menu-progress-row"><span id="nextStageLabel">NEXT · STAGE 01</span><strong id="campaignProgress">0 / 5 CLEARED</strong></div>
+          <div class="mini-track" aria-hidden="true"><div id="menuProgressFill" class="mini-fill"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="levelsScreen">
+    <header class="page-header">
+      <button class="text-btn" id="levelsBack" type="button">← MENU</button>
+      <div class="page-heading"><span class="eyebrow">CAMPAIGN</span><h2>LEVEL SELECT</h2></div>
+      <span class="header-note" id="levelsProgress">0 / 5 CLEARED</span>
+    </header>
+    <div class="level-grid" id="levelGrid"></div>
+  </section>
+
+  <section class="screen" id="settingsScreen">
+    <header class="page-header">
+      <button class="text-btn" id="settingsBack" type="button">← MENU</button>
+      <div class="page-heading"><span class="eyebrow">PREFERENCES</span><h2>SETTINGS</h2></div>
+      <span class="header-note">ONE MISS ENDS THE RUN</span>
+    </header>
+    <div class="settings-panel">
+      <div class="setting-card">
+        <label class="setting-title" for="autoRetryToggle">AUTO RETRY</label>
+        <div class="setting-row">
+          <span>Restart automatically after a failed attempt.</span>
+          <label class="switch"><input id="autoRetryToggle" type="checkbox"><i></i></label>
+        </div>
+      </div>
+      <div class="setting-card">
+        <label class="setting-title" for="retryCooldown">RETRY DELAY</label>
+        <div class="setting-row">
+          <span>Wait before the automatic restart.</span>
+          <strong class="setting-value" id="retryCooldownValue">0.5s</strong>
+        </div>
+        <input class="range" id="retryCooldown" type="range" min="0.25" max="3" step="0.25" value="0.5">
+      </div>
+      <div class="setting-card">
+        <span class="setting-title">INPUT OFFSET</span>
+        <div class="setting-row">
+          <span>Latency compensation for your device.</span>
+          <strong class="setting-value" id="offsetSummary">0 ms</strong>
+        </div>
+        <button class="small-btn" id="openCalibrationButton" type="button">CALIBRATE</button>
+      </div>
+      <div class="setting-card">
+        <label class="setting-title" for="soundToggle">SOUND</label>
+        <div class="setting-row">
+          <span>Synthesized soundtrack and feedback cues.</span>
+          <label class="switch"><input id="soundToggle" type="checkbox" checked><i></i></label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="splashScreen">
+    <div class="splash-inner">
+      <span class="eyebrow" id="splashStage">STAGE 01</span>
+      <h2 class="splash-name" id="splashName">FIRST CONTACT</h2>
+      <div class="ring-chips" id="splashRings"></div>
+      <p class="splash-meta"><span id="splashSong">FIRST LIGHT</span><i></i><span id="splashBpm">88 BPM</span></p>
+      <p class="splash-hint" id="splashHint">TAP TO BEGIN</p>
+      <div class="splash-loader" aria-hidden="true"><span></span></div>
+    </div>
+  </section>
+
+  <section class="screen" id="gameScreen">
+    <canvas id="arena" aria-label="PULSES gameplay arena"></canvas>
+    <div class="game-hud">
+      <div class="hud-level">
+        <span class="hud-kicker" id="gameStage">STAGE 01</span>
+        <strong class="hud-name" id="gameLevelName">FIRST CONTACT</strong>
+      </div>
+      <div class="hud-progress">
+        <div class="hud-progress-head"><span>COMPLETION</span><strong><span id="completionValue">0</span>%</strong></div>
+        <div class="progress-track" aria-hidden="true"><div id="progressFill" class="progress-fill"></div></div>
+      </div>
+      <div class="hud-actions">
+        <div class="tier-readout"><i id="tierDot"></i><span id="gameTierLabel">5 HZ · WHITE</span></div>
+        <button class="pause-btn" id="menuButton" type="button" aria-label="Pause">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+    <div class="feedback" id="feedback" aria-live="polite">
+      <strong id="feedbackLabel">ON TIME</strong><span id="feedbackOffset">0.0 ms</span>
+    </div>
+  </section>
+
+  <section class="screen" id="resultScreen">
+    <div class="result-panel">
+      <div class="result-main">
+        <span class="eyebrow" id="resultKicker">ATTEMPT FAILED</span>
+        <h2 class="result-title" id="resultTitle">MISSED</h2>
+        <p class="result-message" id="resultMessage"></p>
+        <div class="result-completion"><strong id="resultCompletion">0%</strong><span>COMPLETION</span></div>
+      </div>
+      <div class="result-side">
+        <div class="result-stats">
+          <div><span>NOTES</span><strong id="resultNotes">0 / 28</strong></div>
+          <div><span>TIMING</span><strong id="resultTiming">—</strong></div>
+        </div>
+        <p class="auto-note" id="autoRetryNote"></p>
+        <div class="result-actions">
+          <button class="btn primary" id="retryButton" type="button">RESTART</button>
+          <button class="btn accent" id="nextButton" type="button">NEXT STAGE</button>
+          <button class="btn" id="resultMenuButton" type="button">LEVELS</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="modal" id="gameMenu" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="modal-panel pause-panel">
+      <span class="eyebrow">RUN FROZEN</span>
+      <h2 id="pauseTitle">PAUSED</h2>
+      <p class="modal-copy" id="menuStageName">STAGE 01 · FIRST CONTACT</p>
+      <div class="modal-actions">
+        <button class="btn primary" id="resumeButton" type="button">RESUME</button>
+        <button class="btn" id="restartButton" type="button">RESTART</button>
+        <button class="btn" id="quitButton" type="button">EXIT TO LEVELS</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="calibrationModal" role="dialog" aria-modal="true" aria-labelledby="calibTitle">
+    <div class="modal-panel calib-panel">
+      <button class="modal-close" id="closeCalibration" type="button" aria-label="Close calibration">×</button>
+      <span class="eyebrow">INPUT OFFSET</span>
+      <h2 id="calibTitle">CALIBRATION</h2>
+      <p class="modal-copy">Adjust manually, or tap 8 times on the clicks.</p>
+      <div class="calib-value-row">
+        <button class="small-btn" id="calibMinus" type="button">− 5</button>
+        <strong id="calibValue">0 ms</strong>
+        <button class="small-btn" id="calibPlus" type="button">+ 5</button>
+      </div>
+      <input class="range calib-range" id="calibRange" type="range" min="-150" max="150" step="1" value="0">
+      <div class="calib-test-row">
+        <button class="small-btn" id="calibTestButton" type="button">TAP TEST</button>
+        <span id="calibTestResult">TAP 8 TIMES ON THE BEAT</span>
+        <button class="small-btn" id="calibReset" type="button">RESET</button>
+      </div>
+      <button class="btn primary calib-tap" id="calibTapButton" type="button">TAP</button>
+    </div>
+  </div>
+</div>
 <script type="module" src="./app.js"></script>
-</body></html>
+</body>
+</html>

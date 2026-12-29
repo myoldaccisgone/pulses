@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "build:wasm": "wasm-pack build --target web --out-dir web/pkg --out-name pulses_core",
-    "android:init": "tauri android init",
-    "android:apk": "tauri android build --apk --target aarch64",
+    "test": "node --test tests/*.test.mjs",
+    "test:wasm": "node tests/wasm-parity.mjs",
+    "android:init": "tauri android init && node scripts/patch-android-orientation.mjs",
+    "android:landscape": "node scripts/patch-android-orientation.mjs",
+    "android:apk": "node scripts/patch-android-orientation.mjs && tauri android build --apk --target aarch64",
     "tauri": "tauri"
   },
   "devDependencies": {

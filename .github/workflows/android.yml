@@ -7,6 +7,8 @@ on:
       - "web/**"
       - "src/**"
       - "src-tauri/**"
+      - "tests/**"
+      - "scripts/**"
       - "Cargo.toml"
       - "package.json"
       - ".github/workflows/android.yml"
@@ -40,15 +42,26 @@ jobs:
         with:
           targets: aarch64-linux-android,wasm32-unknown-unknown
       - name: Install wasm-pack
-        run: cargo install wasm-pack --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
       - name: Install Node dependencies
         run: npm install
       - name: Check JavaScript syntax
-        run: node --check web/app.js
-      - name: Test Rust scoring engine
+        run: |
+          node --check web/app.js
+          node --check web/core-fallback.js
+          node --check web/diagnostics.js
+          node --check web/pkg/pulses_core.js
+          node --check scripts/patch-android-orientation.mjs
+      - name: Test Rust gameplay core
         run: cargo test --manifest-path Cargo.toml
-      - name: Build Rust scoring core
+      - name: Test JavaScript gameplay and UI
+        run: node --test tests/*.test.mjs
+      - name: Build Rust gameplay core
         run: npm run build:wasm
+      - name: Verify WASM and JavaScript parity
+        run: node tests/wasm-parity.mjs
       - name: Initialize Tauri Android project
         run: npx tauri android init --ci --skip-targets-install
       - name: Force landscape orientation
