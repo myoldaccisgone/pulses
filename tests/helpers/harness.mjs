@@ -44,22 +44,29 @@ export function createHarness(options = {}) {
     el.classList = makeClassList(el);
     return el;
   }
-  const canvas = makeElement('arena', 'canvas');
-  const canvasOps = [];
-  const ctxObj = { canvas, ops: canvasOps, strokeStyle: '', fillStyle: '', lineWidth: 1 };
-  for (const m of ctxMethods) {
-    ctxObj[m] = function (...args) {
-      if (m === 'stroke') canvasOps.push({ op: 'stroke', style: this.strokeStyle, lineWidth: this.lineWidth, radius: this._lastArcRadius });
-      if (m === 'fill') canvasOps.push({ op: 'fill', style: this.fillStyle });
-      if (m === 'arc') this._lastArcRadius = args[2];
-    };
+  function makeFakeCanvas(id) {
+    const el = makeElement(id, 'canvas');
+    const ops = [];
+    const ctx = { canvas: el, ops, strokeStyle: '', fillStyle: '', lineWidth: 1, globalAlpha: 1 };
+    for (const m of ctxMethods) {
+      ctx[m] = function (...args) {
+        if (m === 'stroke') ops.push({ op: 'stroke', style: this.strokeStyle, lineWidth: this.lineWidth, radius: this._lastArcRadius, alpha: this.globalAlpha });
+        if (m === 'fill') ops.push({ op: 'fill', style: this.fillStyle, alpha: this.globalAlpha });
+        if (m === 'arc') this._lastArcRadius = args[2];
+      };
+    }
+    el.getContext = () => ctx;
+    el._ops = ops;
+    el._ctx = ctx;
+    return el;
   }
-  canvas.getContext = () => ctxObj;
-  canvas._ops = canvasOps;
+  const canvas = makeFakeCanvas('arena');
+  const glowCanvas = makeFakeCanvas('glowLayer');
 
-  const ids = ['bootScreen','mainScreen','levelsScreen','settingsScreen','splashScreen','gameScreen','resultScreen','playButton','levelsButton','settingsButton','campaignProgress','nextStageLabel','menuProgressFill','levelsBack','levelsProgress','levelGrid','settingsBack','autoRetryToggle','retryCooldown','retryCooldownValue','soundToggle','splashStage','splashName','splashRings','splashSong','splashBpm','splashHint','arena','gameStage','gameLevelName','completionValue','progressFill','tierDot','gameTierLabel','menuButton','feedback','feedbackLabel','feedbackOffset','resultKicker','resultTitle','resultMessage','resultCompletion','resultNotes','resultTiming','autoRetryNote','retryButton','nextButton','resultMenuButton','gameMenu','menuStageName','resumeButton','restartButton','quitButton'];
-  for (const id of ids) elements.set(id, makeElement(id, id === 'arena' ? 'canvas' : 'div'));
+  const ids = ['bootScreen','mainScreen','levelsScreen','settingsScreen','splashScreen','gameScreen','resultScreen','playButton','levelsButton','settingsButton','campaignProgress','nextStageLabel','menuProgressFill','levelsBack','levelsProgress','levelGrid','settingsBack','autoRetryToggle','retryCooldown','retryCooldownValue','soundToggle','splashStage','splashName','splashRings','splashSong','splashBpm','splashHint','glowLayer','arena','gameStage','gameLevelName','completionValue','progressFill','tierDot','gameTierLabel','menuButton','feedback','feedbackLabel','feedbackOffset','resultKicker','resultTitle','resultMessage','resultCompletion','resultNotes','resultTiming','autoRetryNote','retryButton','nextButton','resultMenuButton','gameMenu','menuStageName','resumeButton','restartButton','quitButton'];
+  for (const id of ids) elements.set(id, makeElement(id, id === 'arena' || id === 'glowLayer' ? 'canvas' : 'div'));
   elements.set('arena', canvas);
+  elements.set('glowLayer', glowCanvas);
   const loaderSpan = makeElement('', 'span');
   loaderSpan.parentNode = elements.get('splashScreen');
   elements.get('splashScreen')._query = (sel) => sel === '.splash-loader span' ? loaderSpan : null;

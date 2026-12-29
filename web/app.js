@@ -76,17 +76,40 @@ await loadCore();
 let core = new CoreClass();
 
 const levels = [
-  { id: 1, name: "FIRST CONTACT", bpm: 88, notes: 28, complexity: 1, description: "White 5 Hz rings.", song: { name: "First Light", root: 57, scale: "minor", prog: [0, 5, 3, 4, 0, 5, 3, 4] } },
-  { id: 2, name: "STEADY HAND", bpm: 104, notes: 36, complexity: 1.15, description: "Three awkward 15 Hz clicks open.", song: { name: "Steady Current", root: 60, scale: "major", prog: [0, 3, 4, 5, 0, 3, 4, 0] } },
-  { id: 3, name: "CROSS CURRENT", bpm: 122, notes: 44, complexity: 1.35, description: "Two 30 Hz opens, one 15 Hz closes.", song: { name: "Crosswinds", root: 62, scale: "dorian", prog: [0, 2, 3, 1, 0, 2, 3, 4] } },
-  { id: 4, name: "REDLINE", bpm: 144, notes: 52, complexity: 1.6, description: "15, 30 then 45 Hz opens.", song: { name: "Redline", root: 52, scale: "minor", prog: [0, 5, 6, 4, 0, 5, 6, 4] } },
-  { id: 5, name: "THE LIMIT", bpm: 166, notes: 64, complexity: 1.9, description: "All 15 Hz. 60 opens, 30 closes.", song: { name: "Beyond the Limit", root: 57, scale: "minor", prog: [0, 5, 3, 4, 0, 6, 5, 4] } },
+  {
+    id: 1, name: "FIRST CONTACT", bpm: 88, notes: 28, description: "White 5 Hz rings.",
+    chart: "4W 6W 8W 11W 13W 16W 19W 21W 23W 26W 28W 31W 35W 37W 39W 42W 44W 47W 51W 53W 55W 58W 60W 63W 66W 68W 70W 72W",
+    song: { name: "First Light", root: 57, scale: "minor", prog: [0, 5, 3, 4, 0, 5, 3, 4] },
+  },
+  {
+    id: 2, name: "STEADY HAND", bpm: 104, notes: 36, description: "White 5 Hz and cyan 15 Hz rings.",
+    chart: "4W 6C 8.5W 10.5W 13C 15W 17.5W 20.5W 24C 26.5W 28.5W 31C 33W 35W 38C 41W 44W 46C 48W 50.5W 53C 56W 58W 61C 64W 66.5W 68.5C 70.5W 73W 75.5W 78.5C 81W 84W 87C 90W 94C",
+    song: { name: "Steady Current", root: 60, scale: "major", prog: [0, 3, 4, 5, 0, 3, 4, 0] },
+  },
+  {
+    id: 3, name: "CROSS CURRENT", bpm: 122, notes: 48, description: "White, cyan, and violet 30 Hz rings.",
+    chart: "4W 5.5W 7.5C 8.5W 10.5V 12C 14W 15.5W 17.5C 19W 21V 23W 25C 26.5W 28V 30C 31W 33W 34.5C 36.5W 38V 40W 42C 43.5W 45V 47C 48.5W 50.5W 51.5C 53.5W 55V 57W 58.5C 61W 63V 64C 65.5W 67.5W 69C 71W 72V 74.5W 76C 78W 80V 81.5C 83W 85V",
+    song: { name: "Crosswinds", root: 62, scale: "dorian", prog: [0, 2, 3, 1, 0, 2, 3, 4] },
+  },
+  {
+    id: 4, name: "REDLINE", bpm: 144, notes: 56, description: "All four campaign tiers through 45 Hz.",
+    chart: "4W 5.5C 7W 8V 9.5W 11G 12.5W 14C 16V 17W 18.5C 20W 21.5V 23G 24.5W 26C 28W 29.5V 30.5W 32G 33.5W 35C 36.5V 38W 40C 41.5V 43W 44.5G 46W 47.5C 49V 50W 52G 53.5C 55W 56V 57.5C 59W 60.5G 62V 64W 65G 66.5W 68C 69.5W 71V 72.5W 74G 76W 77C 78V 79W 80.5C 81.5V 83W 84G",
+    song: { name: "Redline", root: 52, scale: "minor", prog: [0, 5, 6, 4, 0, 5, 6, 4] },
+  },
+  {
+    id: 5, name: "THE LIMIT", bpm: 166, notes: 64, description: "All five tiers. 60 Hz yellow at the limit.",
+    chart: "4W 5C 6.5V 7.5W 9G 10C 11Y 12V 13W 14.5C 15.5G 16.5W 18V 19C 19.75Y 21Y 22W 23C 24.25V 25.5W 26.5G 28C 29Y 30V 31W 32.5C 33.5G 34.75W 35.75V 37C 38Y 39Y 40W 41C 42.5V 43.5W 45G 46C 47Y 48V 49W 50.5C 51.5G 52.5W 54V 55C 55.75Y 57Y 58W 59C 60.25V 61.5W 62.5G 64C 65Y 66V 67W 68.5C 70G 72W 74V 76C 78Y 80Y",
+    song: { name: "Beyond the Limit", root: 57, scale: "minor", prog: [0, 5, 3, 4, 0, 6, 5, 4] },
+  },
 ];
 
-const LEAD_MS = 900;
 const SPLASH_MS = 1400;
-const RING_TRAVEL_MS = 1950;
+const RING_TRAVEL_MS = 1800;
+const TARGET_RADIUS_RATIO = 0.12;
+const MAX_RADIUS_RATIO = 0.38;
+const HIT_GLOW_MS = 190;
 const SONG_VERSION = 2;
+const CHART_TIER_IDS = Object.freeze({ W: HZ5, C: HZ15, V: HZ30, G: HZ45, Y: HZ60 });
 const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], major: [0, 2, 4, 5, 7, 9, 11], dorian: [0, 2, 3, 5, 7, 9, 10] };
 const PROGRESS_KEY = "pulses-progress-v2";
 const LEGACY_KEYS = ["pulses-bests", "pulses-unlocked", "pulses-calibration"];
@@ -236,30 +259,36 @@ function getSong(lv) {
   writeJSON(key, built);
   return built;
 }
-function buildTiers(lv) {
-  const tiers = new Array(lv.notes).fill(HZ5);
-  if (lv.id === 2) { tiers[0] = HZ15; tiers[1] = HZ15; tiers[2] = HZ15; }
-  else if (lv.id === 3) { tiers[0] = HZ30; tiers[1] = HZ30; tiers[lv.notes - 1] = HZ15; }
-  else if (lv.id === 4) { tiers[0] = HZ15; tiers[1] = HZ30; tiers[2] = HZ45; }
-  else if (lv.id === 5) { tiers.fill(HZ15); tiers[0] = HZ60; tiers[lv.notes - 2] = HZ30; tiers[lv.notes - 1] = HZ30; }
-  return tiers;
-}
-function basePositions(lv) {
-  const pos = [];
-  let p = 0;
-  for (let i = 0; i < lv.notes; i++) {
-    const subdivision = lv.complexity > 1.2 && i % 7 === 4 ? 0.5 : (lv.complexity > 1.6 && i % 11 === 7 ? 0.75 : 1);
-    p += subdivision;
-    pos.push(p);
+function parseChart(lv) {
+  if (lv._parsedChart) return lv._parsedChart;
+  const beat = 60000 / lv.bpm;
+  const tokens = String(lv.chart || "").trim().split(/\s+/).filter(Boolean);
+  const parsed = tokens.map((token) => {
+    const match = /^(\d+(?:\.\d+)?)([WCVGY])$/.exec(token);
+    if (!match || CHART_TIER_IDS[match[2]] === undefined) throw new Error(`PULSES: invalid chart token ${token}`);
+    const beatPos = Number(match[1]);
+    if (!Number.isFinite(beatPos) || beatPos < 0) throw new Error(`PULSES: invalid chart beat ${token}`);
+    return { beat: beatPos, time: beatPos * beat, tier: CHART_TIER_IDS[match[2]] };
+  });
+  for (let i = 1; i < parsed.length; i++) {
+    if (parsed[i].beat <= parsed[i - 1].beat) throw new Error(`PULSES: chart beats must increase at ${tokens[i]}`);
   }
-  if (lv.id === 2) { pos[0] = 1; pos[1] = 1.5; pos[2] = 2.25; }
-  else if (lv.id === 3) { pos[0] = 1; pos[1] = 1.75; }
-  else if (lv.id === 4) { pos[0] = 1; pos[1] = 1.75; pos[2] = 2.5; }
-  return pos;
+  if (parsed.length !== lv.notes) throw new Error(`PULSES: chart count mismatch for stage ${lv.id}`);
+  lv._parsedChart = parsed;
+  return parsed;
+}
+function buildTiers(lv) {
+  return parseChart(lv).map((note) => note.tier);
 }
 function makeChart(lv) {
-  const beat = 60000 / lv.bpm, pos = basePositions(lv), tiers = buildTiers(lv);
-  return pos.map((p, i) => ({ time: 1500 + p * beat, tier: tiers[i] }));
+  return parseChart(lv).map(({ time, tier }) => ({ time, tier }));
+}
+function chartDurationMs(lv) {
+  const notes = parseChart(lv);
+  const last = notes[notes.length - 1];
+  if (!last) return 0;
+  const tier = tierConfig ? tierConfig[last.tier] : null;
+  return last.time + (tier ? tier.half_window_ms : 0) + 1200;
 }
 function chartTierIds(lv) {
   return [...new Set(makeChart(lv).map((note) => note.tier))].sort((a, b) => a - b);
@@ -276,7 +305,7 @@ const dom = {
   retryCooldownValue: $("retryCooldownValue"), soundToggle: $("soundToggle"),
   splashStage: $("splashStage"), splashName: $("splashName"), splashRings: $("splashRings"),
   splashSong: $("splashSong"), splashBpm: $("splashBpm"), splashHint: $("splashHint"),
-  arena: $("arena"), gameStage: $("gameStage"), gameLevelName: $("gameLevelName"),
+  arena: $("arena"), glowLayer: $("glowLayer"), gameStage: $("gameStage"), gameLevelName: $("gameLevelName"),
   completionValue: $("completionValue"), progressFill: $("progressFill"),
   tierDot: $("tierDot"), gameTierLabel: $("gameTierLabel"), menuButton: $("menuButton"),
   feedback: $("feedback"), feedbackLabel: $("feedbackLabel"), feedbackOffset: $("feedbackOffset"),
@@ -308,6 +337,8 @@ let autoRetryRemaining = 0;
 let autoRetryTicker = 0;
 
 const canvasState = { width: 0, height: 0, dpr: 0, scale: 1, targetScale: 1, ctx: null, lastResizeCheck: 0 };
+const glowState = { width: 0, height: 0, scale: 1, logicalWidth: 0, logicalHeight: 0, ctx: null };
+const hitGlow = { startedAt: -Infinity, until: -Infinity, tier: HZ5 };
 const quality = { scale: 1, samples: [], lastDown: 0, lastUp: 0, slowWindows: 0, fastWindows: 0, windowStart: 0, windowFrames: 0, windowSum: 0, lastAdapt: 0 };
 const diag = { frameMs: 0, inputMs: 0, voices: 0, audio: "idle" };
 
@@ -656,8 +687,11 @@ function renderLevels() {
     bpm.textContent = `${lv.bpm} BPM`;
     const notes = document.createElement("span");
     notes.textContent = `${lv.notes} NOTES`;
+    const duration = document.createElement("span");
+    duration.textContent = `${(chartDurationMs(lv) / 1000).toFixed(1)} S`;
     meta.appendChild(bpm);
     meta.appendChild(notes);
+    meta.appendChild(duration);
     card.appendChild(meta);
 
     const status = document.createElement("span");
@@ -681,29 +715,83 @@ function syncSettingsUi() {
   if (dom.soundToggle) dom.soundToggle.checked = soundOn;
 }
 
+function sizeLayer(canvas, state, rect, dpr, force) {
+  if (!canvas) { state.ctx = null; return; }
+  const width = Math.round(rect.width * dpr);
+  const height = Math.round(rect.height * dpr);
+  if (!force && state.width === width && state.height === height && state.ctx) return;
+  canvas.width = width;
+  canvas.height = height;
+  state.width = width;
+  state.height = height;
+  state.scale = dpr;
+  state.logicalWidth = rect.width;
+  state.logicalHeight = rect.height;
+  state.ctx = canvas.getContext("2d", { alpha: true });
+}
+
 function resizeCanvas(force = false) {
   const canvas = dom.arena;
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return;
   const dpr = clamp(window.devicePixelRatio || 1, 1, 2) * quality.scale;
-  const width = Math.round(rect.width * dpr);
-  const height = Math.round(rect.height * dpr);
-  if (!force && canvasState.width === width && canvasState.height === height && canvasState.ctx) return;
-  canvas.width = width;
-  canvas.height = height;
-  canvasState.width = width;
-  canvasState.height = height;
-  canvasState.scale = dpr;
-  canvasState.logicalWidth = rect.width;
-  canvasState.logicalHeight = rect.height;
-  const ctx = canvas.getContext("2d", { alpha: true });
-  canvasState.ctx = ctx;
+  sizeLayer(canvas, canvasState, rect, dpr, force);
+  sizeLayer(dom.glowLayer, glowState, rect, dpr, force);
+}
+
+function clearHitGlow() {
+  hitGlow.startedAt = -Infinity;
+  hitGlow.until = -Infinity;
+  const ctx = glowState.ctx;
+  if (ctx && glowState.logicalWidth > 0 && glowState.logicalHeight > 0) {
+    ctx.setTransform(glowState.scale, 0, 0, glowState.scale, 0, 0);
+    ctx.clearRect(0, 0, glowState.logicalWidth, glowState.logicalHeight);
+  }
+}
+
+function triggerHitGlow(tierId, now = performance.now()) {
+  if (!tierConfig || !tierConfig[tierId]) return;
+  hitGlow.tier = tierId;
+  hitGlow.startedAt = now;
+  hitGlow.until = now + HIT_GLOW_MS;
+}
+
+function hitGlowActive(now = performance.now()) {
+  return now >= hitGlow.startedAt && now < hitGlow.until;
+}
+
+function drawHitGlow(now) {
+  const ctx = glowState.ctx;
+  const w = glowState.logicalWidth || 0;
+  const h = glowState.logicalHeight || 0;
+  if (!ctx || w < 2 || h < 2) return;
+  ctx.setTransform(glowState.scale, 0, 0, glowState.scale, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const age = now - hitGlow.startedAt;
+  if (!(age >= 0 && age < HIT_GLOW_MS)) return;
+  const tier = tierConfig[hitGlow.tier] || tierConfig[HZ5];
+  if (!tier) return;
+  const life = 1 - clamp(age / HIT_GLOW_MS, 0, 1);
+  const radius = Math.min(w, h) * TARGET_RADIUS_RATIO;
+  ctx.save();
+  ctx.strokeStyle = tier.color;
+  ctx.globalAlpha = 0.34 * life;
+  ctx.lineWidth = 24;
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 0.72 * life;
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawTarget(ctx, w, h, targetRadius) {
   ctx.save();
-  ctx.strokeStyle = "#E8E5DE";
+  ctx.strokeStyle = "#C6D0DA";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(w / 2, h / 2, targetRadius + 7, 0, Math.PI * 2);
@@ -728,9 +816,10 @@ function drawArena(now) {
   ctx.setTransform(canvasState.scale, 0, 0, canvasState.scale, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const targetRadius = Math.min(w, h) * 0.285;
-  const maxRadius = Math.hypot(w, h) * 0.52;
-  const thicknessScale = clamp(Math.min(w, h) / 430, 0.62, 1.15);
+  const minDim = Math.min(w, h);
+  const targetRadius = minDim * TARGET_RADIUS_RATIO;
+  const maxRadius = minDim * MAX_RADIUS_RATIO;
+  const thicknessScale = clamp(minDim / 430, 0.62, 1.15);
 
   const status = core.status();
   if (status === STATUS.PLAYING || status === STATUS.PAUSED || status === STATUS.FAILED) {
@@ -755,7 +844,7 @@ function drawArena(now) {
       ctx.beginPath();
       ctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
       if (tierId === HZ5) {
-        ctx.strokeStyle = "rgba(36, 36, 36, 0.24)";
+        ctx.strokeStyle = "rgba(32, 43, 54, 0.28)";
         ctx.lineWidth = lineWidth + 2;
         ctx.stroke();
       }
@@ -809,7 +898,10 @@ function renderLoop(timestamp) {
     adaptQuality(timestamp);
   }
   if (gameState === GAME_STATE.PLAYING || gameState === GAME_STATE.PAUSED || gameState === GAME_STATE.FAILED || gameState === GAME_STATE.COMPLETED) {
-    if (gameState !== GAME_STATE.READY) drawArena(timestamp);
+    if (gameState !== GAME_STATE.READY) {
+      drawHitGlow(timestamp);
+      drawArena(timestamp);
+    }
   }
   diagnostics.frame(timestamp, performance.now() - renderStart);
 }
@@ -843,14 +935,14 @@ function showFeedback(result, offset, feedbackLabel = "") {
   const version = ++feedbackVersion;
   const el = dom.feedback;
   el.style.opacity = "1";
-  el.style.transform = "translateX(-50%)";
+  el.style.transform = "translateY(0)";
   if (typeof el.animate === "function") {
     try {
       el.animate([
-        { opacity: 0, transform: "translateX(-50%) translateY(5px)" },
-        { opacity: 1, transform: "translateX(-50%) translateY(0)", offset: 0.14 },
-        { opacity: 1, transform: "translateX(-50%) translateY(0)", offset: 0.72 },
-        { opacity: 0, transform: "translateX(-50%) translateY(-4px)" },
+        { opacity: 0, transform: "translateY(6px)" },
+        { opacity: 1, transform: "translateY(0)", offset: 0.14 },
+        { opacity: 1, transform: "translateY(0)", offset: 0.72 },
+        { opacity: 0, transform: "translateY(-4px)" },
       ], { duration: 900, easing: "ease-out" });
     } catch (error) {}
   }
@@ -961,6 +1053,7 @@ function startLevelNow(index) {
   if (gameState !== GAME_STATE.READY) {
     if (!setGameState(GAME_STATE.READY)) return;
   }
+  clearHitGlow();
   core = new CoreClass();
   core.reset();
   core.begin_attempt(lv.id);
@@ -1014,10 +1107,13 @@ function inputHit(timestampMs, source = "pointer") {
   const gameMs = now - levelStartClockMs;
   if (gameMs < -25) return RESULT.IGNORED;
   diag.inputMs = Math.max(0, received - now);
+  const pendingIndex = core.current_index();
+  const pendingTier = pendingIndex >= 0 && pendingIndex < core.total_notes() ? core.note_tier(pendingIndex) : HZ5;
   const result = core.hit(Math.max(0, gameMs));
   if (result === RESULT.IGNORED) return result;
   updateHUD();
   if (result === RESULT.HIT) {
+    triggerHitGlow(pendingTier, received);
     showFeedback(RESULT.HIT, core.last_offset_ms(), core.last_feedback());
     playEffect("hit");
     const next = core.current_index();
@@ -1042,6 +1138,7 @@ function handleFailure() {
   const offsetAvailable = core.failed_offset_available();
   const offset = core.failed_offset_ms();
   stopAudio();
+  clearHitGlow();
   if (!setGameState(GAME_STATE.FAILED)) return;
   updateHUD(true);
   drawArena(performance.now());
@@ -1070,6 +1167,7 @@ function handleCompletion() {
   clearRunTimers();
   clearAutoRetry();
   stopAudio();
+  clearHitGlow();
   if (!setGameState(GAME_STATE.COMPLETED)) return;
   completeLevel(currentLevelIndex);
   renderMenuProgress();
@@ -1122,6 +1220,7 @@ function pauseGame() {
   core.pause(pausedGameMs);
   if (!setGameState(GAME_STATE.PAUSED)) return;
   stopAudio(false);
+  clearHitGlow();
   if (dom.feedback) dom.feedback.style.opacity = "0";
   if (dom.menuStageName) dom.menuStageName.textContent = `STAGE ${String(currentLevel().id).padStart(2, "0")} · ${currentLevel().name}`;
   if (dom.gameMenu) dom.gameMenu.classList.add("open");
@@ -1423,8 +1522,10 @@ export {
   loadCore,
   makeChart,
   buildTiers,
+  chartDurationMs,
   getSong,
   chartTierIds,
+  hitGlowActive,
   renderMenuProgress,
   renderLevels,
   startSplash,

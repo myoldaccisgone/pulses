@@ -9,13 +9,42 @@ const SONG_OUTRO_MS: f64 = 1200.0;
 struct Level {
     id: u32,
     bpm: f64,
-    notes: usize,
-    complexity: f64,
     root: i32,
     scale: [i32; 7],
     prog: Vec<i32>,
     seed: u32,
     motif: Vec<(usize, i32)>,
+    chart: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct ChartNote {
+    beat: f64,
+    tier: u32,
+}
+
+fn chart_tier(code: char) -> u32 {
+    match code {
+        'W' => 0,
+        'C' => 1,
+        'V' => 2,
+        'G' => 3,
+        'Y' => 4,
+        other => panic!("unknown chart tier code {other:?}"),
+    }
+}
+
+fn chart_notes(lv: &Level) -> Vec<ChartNote> {
+    lv.chart
+        .split_whitespace()
+        .map(|token| {
+            let (beat_text, code_text) = token.split_at(token.len() - 1);
+            let code = code_text.chars().next().expect("chart tier code");
+            let beat = beat_text.parse::<f64>().expect("chart beat");
+            assert!(beat.is_finite() && beat >= 0.0, "invalid chart beat in {token:?}");
+            ChartNote { beat, tier: chart_tier(code) }
+        })
+        .collect()
 }
 
 fn levels() -> Vec<Level> {
@@ -24,65 +53,60 @@ fn levels() -> Vec<Level> {
     let dorian = [0, 2, 3, 5, 7, 9, 10];
     vec![
         Level {
-            id: 1, bpm: 88.0, notes: 28, complexity: 1.0, root: 57, scale: minor,
+            id: 1, bpm: 88.0, root: 57, scale: minor,
             prog: vec![0, 5, 3, 4, 0, 5, 3, 4], seed: 0x51a7_1001,
             motif: vec![(0, 0), (4, 2), (6, 4), (8, 2), (10, 1), (12, 2), (14, 0)],
+            chart: concat!(
+                "4W 6W 8W 11W 13W 16W 19W 21W 23W 26W 28W 31W 35W 37W 39W ",
+                "42W 44W 47W 51W 53W 55W 58W 60W 63W 66W 68W 70W 72W"
+            ),
         },
         Level {
-            id: 2, bpm: 104.0, notes: 36, complexity: 1.15, root: 60, scale: major,
+            id: 2, bpm: 104.0, root: 60, scale: major,
             prog: vec![0, 3, 4, 5, 0, 3, 4, 0], seed: 0x51a7_2002,
             motif: vec![(0, 0), (2, 2), (4, 4), (6, 2), (8, 0), (10, -1), (12, 0), (14, 2)],
+            chart: concat!(
+                "4W 6C 8.5W 10.5W 13C 15W 17.5W 20.5W 24C 26.5W 28.5W 31C ",
+                "33W 35W 38C 41W 44W 46C 48W 50.5W 53C 56W 58W 61C 64W 66.5W ",
+                "68.5C 70.5W 73W 75.5W 78.5C 81W 84W 87C 90W 94C"
+            ),
         },
         Level {
-            id: 3, bpm: 122.0, notes: 44, complexity: 1.35, root: 62, scale: dorian,
+            id: 3, bpm: 122.0, root: 62, scale: dorian,
             prog: vec![0, 2, 3, 1, 0, 2, 3, 4], seed: 0x51a7_3003,
             motif: vec![(0, 4), (2, 2), (4, 0), (6, 2), (8, 4), (10, 6), (12, 4), (14, 2)],
+            chart: concat!(
+                "4W 5.5W 7.5C 8.5W 10.5V 12C 14W 15.5W 17.5C 19W 21V 23W 25C ",
+                "26.5W 28V 30C 31W 33W 34.5C 36.5W 38V 40W 42C 43.5W 45V 47C ",
+                "48.5W 50.5W 51.5C 53.5W 55V 57W 58.5C 61W 63V 64C 65.5W 67.5W ",
+                "69C 71W 72V 74.5W 76C 78W 80V 81.5C 83W 85V"
+            ),
         },
         Level {
-            id: 4, bpm: 144.0, notes: 52, complexity: 1.6, root: 52, scale: minor,
+            id: 4, bpm: 144.0, root: 52, scale: minor,
             prog: vec![0, 5, 6, 4, 0, 5, 6, 4], seed: 0x51a7_4004,
             motif: vec![(0, 0), (1, 2), (3, 4), (4, 2), (6, 0), (8, 4), (10, 6), (12, 4), (14, 2)],
+            chart: concat!(
+                "4W 5.5C 7W 8V 9.5W 11G 12.5W 14C 16V 17W 18.5C 20W 21.5V 23G ",
+                "24.5W 26C 28W 29.5V 30.5W 32G 33.5W 35C 36.5V 38W 40C 41.5V 43W ",
+                "44.5G 46W 47.5C 49V 50W 52G 53.5C 55W 56V 57.5C 59W 60.5G 62V ",
+                "64W 65G 66.5W 68C 69.5W 71V 72.5W 74G 76W 77C 78V 79W 80.5C ",
+                "81.5V 83W 84G"
+            ),
         },
         Level {
-            id: 5, bpm: 166.0, notes: 64, complexity: 1.9, root: 57, scale: minor,
+            id: 5, bpm: 166.0, root: 57, scale: minor,
             prog: vec![0, 5, 3, 4, 0, 6, 5, 4], seed: 0x51a7_5005,
             motif: vec![(0, 4), (1, 6), (2, 4), (3, 2), (4, 0), (6, 2), (8, 4), (9, 6), (10, 4), (12, 2), (14, 0)],
+            chart: concat!(
+                "4W 5C 6.5V 7.5W 9G 10C 11Y 12V 13W 14.5C 15.5G 16.5W 18V 19C ",
+                "19.75Y 21Y 22W 23C 24.25V 25.5W 26.5G 28C 29Y 30V 31W 32.5C ",
+                "33.5G 34.75W 35.75V 37C 38Y 39Y 40W 41C 42.5V 43.5W 45G 46C ",
+                "47Y 48V 49W 50.5C 51.5G 52.5W 54V 55C 55.75Y 57Y 58W 59C ",
+                "60.25V 61.5W 62.5G 64C 65Y 66V 67W 68.5C 70G 72W 74V 76C 78Y 80Y"
+            ),
         },
     ]
-}
-
-fn base_positions(lv: &Level) -> Vec<f64> {
-    let mut pos = Vec::with_capacity(lv.notes);
-    let mut p = 0.0;
-    for i in 0..lv.notes {
-        let subdivision = if lv.complexity > 1.2 && i % 7 == 4 {
-            0.5
-        } else if lv.complexity > 1.6 && i % 11 == 7 {
-            0.75
-        } else {
-            1.0
-        };
-        p += subdivision;
-        pos.push(p);
-    }
-    if lv.id == 2 {
-        pos[0] = 1.0; pos[1] = 1.5; pos[2] = 2.25;
-    } else if lv.id == 3 {
-        pos[0] = 1.0; pos[1] = 1.75;
-    } else if lv.id == 4 {
-        pos[0] = 1.0; pos[1] = 1.75; pos[2] = 2.5;
-    }
-    pos
-}
-
-fn tier_index(lv: &Level, i: usize) -> u32 {
-    match lv.id {
-        2 => if i < 3 { 1 } else { 0 },
-        3 => if i < 2 { 2 } else if i == lv.notes - 1 { 1 } else { 0 },
-        4 => if i == 0 { 1 } else if i == 1 { 2 } else if i == 2 { 3 } else { 0 },
-        5 => if i == 0 { 4 } else if i >= lv.notes - 2 { 2 } else { 1 },
-        _ => 0,
-    }
 }
 
 fn half_window_ms(tier: u32) -> f64 {
@@ -91,10 +115,9 @@ fn half_window_ms(tier: u32) -> f64 {
 }
 
 fn song_duration_ms(lv: &Level) -> f64 {
-    let pos = base_positions(lv);
-    let last_i = lv.notes - 1;
-    let last_time = 1500.0 + pos[last_i] * (60000.0 / lv.bpm);
-    last_time + half_window_ms(tier_index(lv, last_i)) + SONG_OUTRO_MS
+    let notes = chart_notes(lv);
+    let last = notes.last().expect("chart has notes");
+    last.beat * (60000.0 / lv.bpm) + half_window_ms(last.tier) + SONG_OUTRO_MS
 }
 
 fn note_midi(lv: &Level, deg: i32, octave: i32) -> i32 {

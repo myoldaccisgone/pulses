@@ -17,9 +17,11 @@ PULSES is a fixed-landscape rhythm precision game. The frontend is plain HTML/CS
 |---|---:|---:|---|---|
 | 01 — First Contact | 88 | 28 | White 5 Hz | Learn the pulse |
 | 02 — Steady Hand | 104 | 36 | White + Cyan 15 Hz | First tight windows |
-| 03 — Cross Current | 122 | 44 | White + Cyan + Violet 30 Hz | Faster changes |
-| 04 — Redline | 144 | 52 | White + Cyan + Violet + Green 45 Hz | High precision |
-| 05 — The Limit | 166 | 64 | Cyan + Violet 30 Hz + Yellow 60 Hz | Final timing test |
+| 03 — Cross Current | 122 | 48 | White + Cyan + Violet 30 Hz | Faster changes |
+| 04 — Redline | 144 | 56 | White + Cyan + Violet + Green 45 Hz | High precision |
+| 05 — The Limit | 166 | 64 | All five campaign tiers through Yellow 60 Hz | Final timing test |
+
+Campaign charts run about 50s, 55s, 43s, 36s, and 30s. The target is static, rings travel on a readable zoomed-out arena, and a separate upper visual layer shows only accepted-hit glow without moving or recolouring the target. The interface uses the cool-mist palette with safe-area-aware HUD and feedback placement.
 
 ## Timing tiers
 
@@ -83,7 +85,7 @@ npm run build:wasm && npm run test:wasm   # Rust/WASM ↔ JS parity
 
 - `src/lib.rs` contains 10 Rust unit tests for the exact tier table, inclusive boundaries, misses, continuous song-time progress, pause/resume, failure freezing, and invalid input.
 - `tests/core.test.mjs` verifies the JavaScript fallback core and canonical tier JSON (9 tests).
-- `tests/app.test.mjs` drives the UI headlessly with DOM, timer, storage, canvas, and Web Audio mocks to cover campaign charts, continuous progress independent of hits, completion at song end, the fixed target ring, valid WAV assets, pre-rendered song playback/pause/resume, failure screens, pause/background/orientation behavior, auto-retry, unlock/persistence migration, audio shutdown, and completion (9 tests).
+- `tests/app.test.mjs` drives the UI headlessly with DOM, timer, storage, canvas, and Web Audio mocks to cover campaign charts and pacing, continuous progress independent of hits, completion at song end, the fixed zoomed-out target and ring bounds, accepted-hit glow isolation, cool-mist HUD/feedback placement, valid WAV assets, pre-rendered song playback/pause/resume, failure screens, pause/background/orientation behavior, auto-retry, unlock/persistence migration, audio shutdown, and completion (20 tests).
 - `tests/wasm-parity.mjs` loads the built WASM package directly and compares tier configuration, boundary/tick matrices, continuous progress, pause, completion, and invalid input against the JS fallback.
 
 ## Android APK via GitHub Actions

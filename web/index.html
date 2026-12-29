@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#FAF9F6">
+<meta name="theme-color" content="#E9EEF3">
 <meta name="description" content="PULSES — Feel the beat. Master the timing.">
 <title>PULSES — Rhythm Precision</title>
 <link rel="stylesheet" href="./style.css">
@@ -103,6 +103,8 @@
   </section>
 
   <section class="screen" id="gameScreen">
+    <div class="game-backdrop" aria-hidden="true"></div>
+    <canvas id="glowLayer" aria-hidden="true"></canvas>
     <canvas id="arena" aria-label="PULSES gameplay arena"></canvas>
     <div class="game-hud">
       <div class="hud-level">
@@ -110,7 +112,7 @@
         <strong class="hud-name" id="gameLevelName">FIRST CONTACT</strong>
       </div>
       <div class="hud-progress">
-        <div class="hud-progress-head"><span>COMPLETION</span><strong><span id="completionValue">0</span>%</strong></div>
+        <div class="hud-progress-head"><span>PROGRESS</span><strong><span id="completionValue">0</span>%</strong></div>
         <div class="progress-track" aria-hidden="true"><div id="progressFill" class="progress-fill"></div></div>
       </div>
       <div class="hud-actions">

@@ -335,15 +335,29 @@ test('campaign chart definitions, tiers, and no-legacy-scoring markup', async ()
   const app = env.app;
   assert.equal(app.levels.length, 5);
   assert.deepEqual(app.levels.map(l => [l.name, l.bpm, l.notes]), [
-    ['FIRST CONTACT', 88, 28], ['STEADY HAND', 104, 36], ['CROSS CURRENT', 122, 44],
-    ['REDLINE', 144, 52], ['THE LIMIT', 166, 64],
+    ['FIRST CONTACT', 88, 28], ['STEADY HAND', 104, 36], ['CROSS CURRENT', 122, 48],
+    ['REDLINE', 144, 56], ['THE LIMIT', 166, 64],
   ]);
-  assert.deepEqual(app.levels.map(l => app.chartTierIds(l)), [[0], [0, 1], [0, 1, 2], [0, 1, 2, 3], [1, 2, 4]]);
-  for (const lv of app.levels) {
+  assert.deepEqual(app.levels.map(l => app.chartTierIds(l)), [[0], [0, 1], [0, 1, 2], [0, 1, 2, 3], [0, 1, 2, 3, 4]]);
+  const durationRanges = [[50000, 55000], [53000, 58000], [42000, 45000], [35000, 38000], [28500, 32000]];
+  for (let index = 0; index < app.levels.length; index++) {
+    const lv = app.levels[index];
     assert.equal(app.buildTiers(lv).length, lv.notes);
     const chart = app.makeChart(lv);
     assert.equal(chart.length, lv.notes);
-    for (let i = 1; i < chart.length; i++) assert.ok(chart[i].time > chart[i - 1].time);
+    const tiers = app.buildTiers(lv);
+    const required = lv.id === 1 ? [0] : lv.id === 2 ? [0, 1] : lv.id === 3 ? [0, 1, 2] : lv.id === 4 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4];
+    assert.ok(tiers.every(t => t <= lv.id));
+    for (const tier of required) assert.ok(tiers.includes(tier), `stage ${lv.id} must use tier ${tier}`);
+    assert.equal(tiers[tiers.length - 1], lv.id === 1 ? 0 : lv.id - 1, 'stage closes on its highest local tier');
+    const [minDuration, maxDuration] = durationRanges[index];
+    const duration = app.chartDurationMs(lv);
+    assert.ok(duration >= minDuration && duration <= maxDuration, `stage ${lv.id} duration ${duration}`);
+    assert.ok(chart[0].time > 0, 'first ring needs anticipation');
+    for (let i = 1; i < chart.length; i++) {
+      const gap = chart[i].time - chart[i - 1].time;
+      assert.ok(gap > 240, `stage ${lv.id} note gap ${gap}`);
+    }
     assert.ok(chart.every(n => n.tier >= 0 && n.tier <= 4));
     assert.equal(app.getSong(lv).bars.length, 8);
   }
@@ -441,7 +455,8 @@ test('target ring stays fixed in size and color while notes travel and become ac
   const app = env.app;
   const { chart } = start(env, 0);
   const ops = env.ids.get('arena')._ops;
-  const targetRadius = Math.min(800, 400) * 0.285;
+  const targetRadius = Math.min(800, 400) * 0.12;
+  const maxRadius = Math.min(800, 400) * 0.38;
   const targetStroke = () => {
     ops.length = 0;
     env.frame();
@@ -452,19 +467,88 @@ test('target ring stays fixed in size and color while notes travel and become ac
   assert.equal(before.style, '#2563EB');
   assert.equal(before.radius, targetRadius);
   assert.equal(before.lineWidth, 1.5);
+  assert.ok(ops.some(o => o.op === 'stroke' && o.style === '#C6D0DA' && o.lineWidth === 1));
+  // Outer ring at full travel stays within the arena and is not clipped.
+  env.advance(chart[0].time - 1800);
+  const outer = targetStroke();
+  assert.equal(outer.style, before.style);
+  assert.equal(outer.radius, targetRadius);
+  assert.equal(outer.lineWidth, before.lineWidth);
+  const noteRadii = ops.filter(o => o.op === 'stroke' && o.style !== '#2563EB' && o.style !== '#C6D0DA').map(o => o.radius);
+  assert.ok(noteRadii.some(r => Math.abs(r - maxRadius) < 0.001), 'outer ring should begin at 38% of min dimension');
+  assert.ok(noteRadii.every(r => r <= maxRadius && r + 12 < Math.min(800, 400) / 2), 'rings must stay inside the arena');
   // Move to the first note's active window: the note ring overlaps the target.
-  env.advance(chart[0].time - app.tierConfig[chart[0].tier].half_window_ms + 5);
+  env.advance((chart[0].time - app.tierConfig[chart[0].tier].half_window_ms + 5) - (env.now() - env._startClock));
   const active = targetStroke();
   assert.equal(active.style, before.style);
   assert.equal(active.radius, before.radius);
   assert.equal(active.lineWidth, before.lineWidth);
-  assert.ok(ops.some(o => o.op === 'stroke' && o.style !== '#2563EB' && o.style !== '#E8E5DE'));
+  assert.ok(ops.some(o => o.op === 'stroke' && o.style !== '#2563EB' && o.style !== '#C6D0DA'));
   // Hit it; the target remains drawn last and unchanged.
   app.inputHit(env.now());
   const afterHit = targetStroke();
   assert.equal(afterHit.style, before.style);
   assert.equal(afterHit.radius, before.radius);
   assert.equal(afterHit.lineWidth, before.lineWidth);
+});
+
+test('accepted-hit glow uses a separate layer and never changes target geometry', async () => {
+  const env = await fresh();
+  const app = env.app;
+  const { clock, chart } = start(env, 0);
+  const arenaOps = env.ids.get('arena')._ops;
+  const glowOps = env.ids.get('glowLayer')._ops;
+  const draw = () => {
+    arenaOps.length = 0;
+    glowOps.length = 0;
+    env.frame();
+    return {
+      target: arenaOps.filter(o => o.op === 'stroke').at(-1),
+      glow: glowOps.filter(o => o.op === 'stroke'),
+    };
+  };
+  const initial = draw();
+  assert.equal(initial.target.style, '#2563EB');
+  assert.equal(initial.glow.length, 0, 'alignment alone must not trigger glow');
+  const targetTime = chart[0].time;
+  env.advance(targetTime - (env.now() - clock));
+  assert.equal(app.core.status_name(), 'PLAYING');
+  const aligned = draw();
+  assert.equal(aligned.glow.length, 0, 'being in the active window must not trigger glow');
+  assert.equal(aligned.target.radius, 48);
+  const res = app.inputHit(clock + targetTime);
+  assert.equal(res, app.RESULT.HIT);
+  assert.equal(app.hitGlowActive(), true);
+  const hit = draw();
+  assert.equal(hit.target.style, '#2563EB');
+  assert.equal(hit.target.radius, 48);
+  assert.equal(hit.target.lineWidth, 1.5);
+  assert.ok(hit.glow.length >= 1, 'accepted hit should draw glow');
+  assert.ok(hit.glow.every(o => o.style === app.tierConfig[0].color));
+  assert.ok(hit.glow.some(o => o.alpha > 0 && o.alpha <= 1));
+  env.advance(260);
+  assert.equal(app.hitGlowActive(), false);
+  const faded = draw();
+  assert.equal(faded.glow.length, 0, 'glow fades after its short lifetime');
+  assert.equal(faded.target.style, '#2563EB');
+  assert.equal(faded.target.radius, 48);
+});
+
+test('COOL MIST game HUD, feedback placement, and safe-area presentation', async () => {
+  const css = fs.readFileSync('web/style.css', 'utf8');
+  const html = fs.readFileSync('web/index.html', 'utf8');
+  for (const token of ['#E9EEF3', '#F7F9FC', '#E1E7ED', '#202B36', '#687684', '#C6D0DA', '#2563EB', '#22C55E', '#FACC15', '#E05252']) {
+    assert.ok(css.toLowerCase().includes(token.toLowerCase()), `missing COOL MIST token ${token}`);
+  }
+  assert.match(html, /<canvas id="glowLayer"/);
+  assert.match(html, /<canvas id="arena"/);
+  assert.match(css, /#glowLayer\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(css, /\.feedback\s*\{[^}]*top:/);
+  assert.doesNotMatch(css, /\.feedback\s*\{[^}]*bottom:/);
+  assert.match(css, /\.game-hud\s*\{[^}]*padding:\s*var\(--pad-t\)/);
+  assert.match(css, /var\(--surface\)/);
+  assert.match(css, /\.hud-progress\s*\{[^}]*background:/);
+  assert.match(css, /\.tier-readout\s*\{[^}]*border:/);
 });
 
 test('pre-rendered song loads once and starts, pauses, resumes, and stops with the game clock', async () => {
